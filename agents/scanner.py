@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 UNIVERSE = ("BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "LINK", "AVAX")  # prereg, fixed
 SIDES = ("LONG", "SHORT", "NONE")
-DEFAULT_MODEL = "claude-sonnet-5-5"          # addendum 2026-11-28: was claude-opus-5-5 (cost)
+DEFAULT_MODEL = "claude-opus-5-5"            # multi-arm prereg 2026-11-28 (owner: no budget cap)
 FAPI = "https://fapi.binance.com"
 BAR_MS = 3_600_000
 KLINES = 1000                                 # EMA200's seed weight after 1000 bars ~ e^-10
@@ -44,9 +44,19 @@ ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "data" / "scanner.db"
 RANDOM_DB_PATH = ROOT / "data" / "scanner_random.db"       # count-matched random baseline, no model
 HYBRID_DB_PATH = ROOT / "data" / "scanner_hybrid.db"       # H-SC2 arm, stopped 2026-11-28 (history)
-GEMINI_DB_PATH = ROOT / "data" / "scanner_gemini.db"       # H-SC3 arm, from GEMINI_FROM
-GEMINI_TRIAL_DB_PATH = ROOT / "data" / "scanner_gemini_trial.db"   # phase 0, never scored
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"     # prereg 2026-11-28 (H-SC3/H-SC4)
+GEMINI_DB_PATH = ROOT / "data" / "scanner_gemini.db"       # Gemini low arm
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"     # multi-arm prereg 2026-11-28 (owner's choice: Stable)
+
+# Multi-arm scanner (prereg 2026-11-28-multiarm-scanner): the same v3 prompt to four model
+# configurations, plus the random arm. (key, label, database, provider, model, effort).
+# Models are constants on purpose: an .env override could silently split a test.
+ARMS = (("claude_low", "Claude low", "scanner.db", "anthropic", DEFAULT_MODEL, "low"),
+        ("claude_high", "Claude high", "scanner_claude_high.db", "anthropic", DEFAULT_MODEL, "high"),
+        ("gemini_low", "Gemini low", "scanner_gemini.db", "gemini", DEFAULT_GEMINI_MODEL, "low"),
+        ("gemini_high", "Gemini high", "scanner_gemini_high.db", "gemini", DEFAULT_GEMINI_MODEL, "high"))
+ARM_SPEC = {a[0]: a for a in ARMS}
+ARM_SPEC["pure"] = ARM_SPEC["claude_low"]                     # the original arm's name
+RANDOM_DB_NAME = "scanner_random.db"
 USAGE_PATH = ROOT / "data" / "llm_usage.jsonl"
 
 PROMPT_VERSION = "v3"   # 2026-11-28: v2 + HTF, derivative changes, market, macro, open positions,
@@ -589,15 +599,26 @@ BOOK_COST_PP = BOOKS["futures"]["cost_pp"]
 # is a new test, so every window and book restarts at the first UTC day of Sonnet cycles.
 WINDOW_FROM = "2026-11-29T00:00:00+00:00"
 
-# H-SC3/H-SC4 (prereg 2026-11-28): the Gemini arm's window. None = phase 0, the trial: every
-# Gemini cycle goes to GEMINI_TRIAL_DB_PATH and is never scored. Set to a UTC midnight, in an
-# addendum, only after the trial's health gates pass.
-GEMINI_FROM = None
+# Multi-arm window (prereg 2026-11-28-multiarm-scanner). None = phase 0, the trial: every arm,
+# the random one included, writes to "<database>_trial.db", never scored and never in a
+# balance. Set to a UTC midnight, in an addendum, only after every arm's health gates pass;
+# WINDOW_FROM moves to the same bar then.
+ARMS_FROM = None
 
 
-def gemini_db_for(bar_iso, live=GEMINI_DB_PATH, trial=GEMINI_TRIAL_DB_PATH):
-    """Where a Gemini cycle of this bar is stored: the scored arm from GEMINI_FROM, else trial."""
-    return live if GEMINI_FROM is not None and bar_iso >= GEMINI_FROM else trial
+def active_db_names(now_iso):
+    """The database files the cron writes at `now_iso` (four AI arms + random): the trial twins
+    before ARMS_FROM, the scored ones from it. Watchers check only these for freshness."""
+    names = [name for _, _, name, *_ in ARMS] + [RANDOM_DB_NAME]
+    return {arm_db(n, now_iso).name for n in names}
+
+
+def arm_db(name, bar_iso, data=None):
+    """The database a cycle of this bar goes to: `name` from ARMS_FROM on, its trial twin before."""
+    data = Path(data) if data else ROOT / "data"
+    if ARMS_FROM is not None and bar_iso >= ARMS_FROM:
+        return data / name
+    return data / name.replace(".db", "_trial.db")
 
 
 def book_account(con, book="futures"):
@@ -788,24 +809,24 @@ def _ask(ask_fn, prompt, arm, rec, usage_path, snap):
     from agents.llm import cost_usd
     if ask_fn is None:
         from agents.llm import ask as ask_fn
-    if arm == "gemini":     # same prompt and system as pure (prereg 2026-11-28)
-        provider, model = "gemini", os.getenv("GEMINI_SCANNER_MODEL") or DEFAULT_GEMINI_MODEL
-    else:
-        provider, model = "anthropic", os.getenv("SCANNER_MODEL") or DEFAULT_MODEL
+    if arm == "hybrid":
+        provider, model, effort = "anthropic", DEFAULT_MODEL, "low"
+    else:                   # every arm: the same prompt and system (multi-arm prereg)
+        _, _, _, provider, model, effort = ARM_SPEC[arm]
     reply = ask_fn(prompt, system=SYSTEM_HYBRID if arm == "hybrid" else SYSTEM, provider=provider,
-                   model=model, max_tokens=16000)
+                   model=model, max_tokens=16000, effort=effort)
     rec.update(model=reply.model, input_tokens=reply.input_tokens,
                output_tokens=reply.output_tokens,
                cost_usd=cost_usd(reply.model, reply.input_tokens, reply.output_tokens))
-    _record_usage(usage_path, reply, {"pure": "scanner", "hybrid": "scanner_hybrid",
-                                      "gemini": "scanner_gemini"}[arm])
+    _record_usage(usage_path, reply, "scanner" if arm in ("pure", "claude_low") else f"scanner_{arm}")
     return parse_picks(reply.text, [c for c, f in snap["coins"].items() if f])
 
 
 # ── Hourly Telegram digest (owner, 2026-11-18): only when a position opened or closed ─
 
-ARM_DBS = (("Claude murni", "murni", DB_PATH), ("Gemini murni", "gemini", GEMINI_DB_PATH),
-           ("Acak", "acak", RANDOM_DB_PATH))
+_SHORT = {"claude_low": "Cl low", "claude_high": "Cl high", "gemini_low": "Gem low", "gemini_high": "Gem high"}
+ARM_DBS = tuple((label, _SHORT[key], ROOT / "data" / name) for key, label, name, *_ in ARMS) + \
+    (("Acak", "acak", RANDOM_DB_PATH),)
 _OUT_WORD = {"STOP": "kena stop", "TARGET": "kena target", "TIME": "batas 24 jam"}
 
 
@@ -891,14 +912,11 @@ def _record_usage(path, reply, purpose="scanner"):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="fetch and print the prompt only")
-    ap.add_argument("--db", default=str(DB_PATH))
+    ap.add_argument("--data", default=str(ROOT / "data"), help="directory of the arm databases")
     ap.add_argument("--hybrid-db", default=str(HYBRID_DB_PATH))
     ap.add_argument("--hybrid", action="store_true",
                     help="also run the hybrid arm (H-SC2, stopped 2026-11-28; off by default)")
-    ap.add_argument("--gemini-db", default=None,
-                    help="force one Gemini database (default: by GEMINI_FROM, trial before it)")
-    ap.add_argument("--no-gemini", action="store_true", help="skip the Gemini arm")
-    ap.add_argument("--random-db", default=str(RANDOM_DB_PATH))
+    ap.add_argument("--no-gemini", action="store_true", help="skip both Gemini arms")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     from notifier.common import install_log_redaction
@@ -913,33 +931,35 @@ def main(argv=None):
     if snap["bar_close_ms"] is None:
         logger.error("no coin could be fetched; nothing asked")
         return 0
-    gemini_db = args.gemini_db or str(gemini_db_for(_iso(snap["bar_close_ms"])))
-    # The digest reports the scored Gemini arm only: trial positions are never announced.
-    paths = {"Claude murni": args.db, "Gemini murni": str(GEMINI_DB_PATH), "Acak": args.random_db}
+    bar = _iso(snap["bar_close_ms"])
+    dbs = {key: str(arm_db(name, bar, args.data)) for key, _, name, *_ in ARMS}
+    random_db = str(arm_db(RANDOM_DB_NAME, bar, args.data))
+    # The digest reports the scored databases only: trial positions are never announced.
+    paths = {label: str(Path(args.data) / name) for key, label, name, *_ in ARMS}
+    paths["Acak"] = str(Path(args.data) / RANDOM_DB_NAME)
     before = {name: book_snapshot(path) for name, path in paths.items()}
-    cid = run_once(db_path=args.db, snap=snap)              # pure arm first, unchanged
-    logger.info("scan cycle %s", cid)
-    if not args.no_gemini and not os.getenv("GEMINI_API_KEY"):
-        logger.info("gemini arm skipped: GEMINI_API_KEY is not set (no error row, no trial cycle)")
-    elif not args.no_gemini:
+    for key, label, _, provider, _, _ in ARMS:
+        if provider == "gemini" and (args.no_gemini or not os.getenv("GEMINI_API_KEY")):
+            logger.info("%s skipped: %s", key, "--no-gemini" if args.no_gemini else "GEMINI_API_KEY is not set")
+            continue
         try:
-            gid = run_once(db_path=gemini_db, snap=snap, arm="gemini")
-            logger.info("gemini scan cycle %s (%s)", gid, Path(gemini_db).name)
-        except Exception as exc:  # noqa: BLE001 - the Gemini arm never costs the pure one
-            logger.error("gemini arm failed: %s", exc)
+            cid = run_once(db_path=dbs[key], snap=snap, arm=key)
+            logger.info("%s scan cycle %s (%s)", key, cid, Path(dbs[key]).name)
+        except Exception as exc:  # noqa: BLE001 - one arm never costs another
+            logger.error("%s arm failed: %s", key, exc)
     if args.hybrid:
         try:
             hid = run_once(db_path=args.hybrid_db, snap=add_engine_scores(snap), arm="hybrid")
             logger.info("hybrid scan cycle %s", hid)
-        except Exception as exc:  # noqa: BLE001 - the hybrid arm never costs the pure one
+        except Exception as exc:  # noqa: BLE001 - the hybrid arm never costs the others
             logger.error("hybrid arm failed: %s", exc)
-    try:                                                    # after pure: it deals pure's picks
-        rid = run_once(db_path=args.random_db, snap=snap, arm="random", pure_db=args.db)
-        logger.info("random scan cycle %s", rid)
-    except Exception as exc:  # noqa: BLE001 - the baseline never costs either arm
+    try:                                                    # after Claude low: it deals its picks
+        rid = run_once(db_path=random_db, snap=snap, arm="random", pure_db=dbs["claude_low"])
+        logger.info("random scan cycle %s (%s)", rid, Path(random_db).name)
+    except Exception as exc:  # noqa: BLE001 - the baseline never costs an arm
         logger.error("random arm failed: %s", exc)
     try:
-        send_digest(_iso(snap["bar_close_ms"]), before, paths)
+        send_digest(bar, before, paths)
     except Exception as exc:  # noqa: BLE001 - the digest never costs a cycle
         logger.warning("scanner digest not sent: %s", exc)
     return 0

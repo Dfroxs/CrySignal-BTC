@@ -4,6 +4,51 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — scanner: four AI arms (Claude Opus 5.5 / Gemini 3.8 Flash × low / high) + random, H-MA
+
+Owner: "tidak ada anggaran maksimum. prioritasku menghasilkan profit". The owner chose
+Opus 5.5 and Gemini 3.8 Flash (Stable). Pre-registered in
+`docs/superpowers/specs/2026-11-28-multiarm-scanner-prereg.md` before any call. It
+supersedes H-SC, H-SC3 and H-SC4 for v3.
+
+**Arms:**
+- `agents/scanner.ARMS`:
+  - claude_low (`scanner.db`) and claude_high (`scanner_claude_high.db`);
+  - gemini_low (`scanner_gemini.db`) and gemini_high (`scanner_gemini_high.db`).
+- Models are constants. The `SCANNER_MODEL` / `GEMINI_SCANNER_MODEL` overrides are removed,
+  so a host setting cannot split a test.
+- `llm.ask(effort=...)` sets Claude's `output_config.effort` or Gemini's `thinking_level`.
+
+**Trial:**
+- `ARMS_FROM` (None = trial) sends every arm, random included, to `<db>_trial.db`.
+  `GEMINI_FROM` is gone.
+- `active_db_names` makes the alarm and the ops report watch only the databases being
+  written. Otherwise the idle `scanner.db` would page as "macet" all trial long.
+- Health gates per arm: errors ≤ 5%, latency median ≤ 60 s and max ≤ 300 s. No cost gate.
+
+**Scorer:** `scripts/multiarm_eval.py`, with a one-sided block-bootstrap p and a Holm
+correction per family:
+- selection (4);
+- profit after costs (4);
+- thinking, high − low (2);
+- consensus of the two high arms (1).
+
+Scored once on scoring day at ARMS_FROM + 90 days. H-SCD follows H-MA.
+
+**Also updated:** the dashboard (five accounts, two new colours, the test board), ops report
+labels, alarm, backups and pull for all ten databases, and `scanner_diag`.
+
+**Tests:**
+- 2 new: four arms with one prompt and trial routing; Holm and bootstrap p.
+- The rest are moved to the new keys.
+- 365/366 pass. The one failure is the pre-existing `resting orders` test.
+
+**Deploy:** `git pull`, `pip install -r requirements.txt`, `GEMINI_API_KEY` in `.env`, and a
+`spotsignal-dash` restart. The `SCANNER_MODEL` line in the VPS `.env` is now ignored and can
+be deleted.
+
+---
+
 ## 2026-11-28 — scanner prompt v3: trade rules, open positions, HTF, derivative changes, market, macro
 
 Owner: "kerjakan prompt v3", after an input audit. The v2 input was clean: 188 cycles and

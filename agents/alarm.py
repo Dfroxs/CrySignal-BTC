@@ -43,10 +43,14 @@ MACRO_BLANK_RUN = 3
 MACRO_FIELDS = (("gold", "gold", 0), ("VIX", "vix", 0), ("DXY", "dxy", 0),
                 ("S&P 500", "sp500", 0), ("L/S", "ls_ratio", 1.0))   # (name, column, fallback)
 REALERT_H = 6
-# 2026-11-28: hybrid stopped (H-SC2), Gemini added (H-SC3). The trial arm is watched too: its
-# health is what decides whether H-SC3 starts. A database not created yet is never an alarm.
-SCANNER_ARMS = (("murni", "scanner.db"), ("gemini", "scanner_gemini.db"),
-                ("gemini_uji", "scanner_gemini_trial.db"), ("acak", "scanner_random.db"))
+# Multi-arm prereg 2026-11-28: four AI arms + random, each with a trial twin ("_uji") whose
+# health decides whether the window starts. A database not created yet is never an alarm.
+SCANNER_ARMS = (("claude_low", "scanner.db"), ("claude_high", "scanner_claude_high.db"),
+                ("gemini_low", "scanner_gemini.db"), ("gemini_high", "scanner_gemini_high.db"),
+                ("acak", "scanner_random.db"),
+                ("claude_low_uji", "scanner_trial.db"), ("claude_high_uji", "scanner_claude_high_trial.db"),
+                ("gemini_low_uji", "scanner_gemini_trial.db"), ("gemini_high_uji", "scanner_gemini_high_trial.db"),
+                ("acak_uji", "scanner_random_trial.db"))
 SCANNER_ERROR_RUN = 3           # this many newest scan cycles all errored → arm down
 MAX_FILE_AGE_H = 26             # daily jobs (backup 03:00, archive 03:40) plus slack
 MAX_OFFSITE_AGE_H = 72          # the Mac pulls twice a day; a weekend off is not an alarm
@@ -112,8 +116,12 @@ def collect_db_facts(db_path, now):
 def collect_scanner_facts(data_dir, now):
     """Per scanner arm: minutes since its newest stored cycle, and whether its newest
     SCANNER_ERROR_RUN cycles all errored. An arm without a database is `missing`."""
+    from agents.scanner import active_db_names
+    active = active_db_names(now.isoformat())
     out = {}
     for arm, name in SCANNER_ARMS:
+        if name not in active:          # the other phase's database: not written now, not watched
+            continue
         path = Path(data_dir) / name
         if not path.exists():
             out[arm] = {"missing": True}
@@ -216,8 +224,8 @@ def conditions(f):
                                      "gagal — key/saldo?")
     for arm, a in (f.get("scanner") or {}).items():
         if a.get("missing"):
-            if arm == "murni":                  # the other arms may not be deployed yet
-                out[f"scanner:{arm}"] = "scanner murni: database tidak ada"
+            if arm in ("claude_low", "claude_low_uji"):   # the other arms may not be deployed yet
+                out[f"scanner:{arm}"] = "scanner Claude low: database tidak ada"
         elif a.get("db_error"):
             out[f"scanner:{arm}"] = f"scanner {arm}: database tidak bisa dibaca: {a['db_error']}"
         elif a.get("age_min") is None:

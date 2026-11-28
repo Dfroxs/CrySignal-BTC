@@ -132,6 +132,20 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
   baik). Gemini mulai dengan uji coba kesehatan (kecepatan, error, biaya) yang tidak
   dinilai; jendela 90 harinya baru mulai setelah uji coba lolos. Laporan 1 bulan hanya
   gambaran, bukan dasar keputusan.
+- 2026-11-28 (owner: "tidak ada anggaran maksimum, prioritas profit"): scanner sekarang
+  menjalankan EMPAT AI dengan prompt v3 yang sama, plus akun acak:
+  - Claude low dan Claude high: Opus 5.5, berpikir singkat vs dalam;
+  - Gemini low dan Gemini high: 3.8 Flash.
+
+  Test-nya H-MA:
+  - AI mana yang memilih lebih baik dari acak;
+  - mana yang untung setelah biaya;
+  - apakah berpikir dalam membantu;
+  - apakah pilihan yang disepakati Claude high dan Gemini high lebih baik.
+
+  Ada koreksi Holm, karena makin banyak AI yang diuji, makin besar peluang satu lulus karena
+  untung. Semua akun mulai dengan uji coba kesehatan, dan jendela 90 harinya mulai setelah
+  semua lolos. H-SC, H-SC3 dan H-SC4 digantikan oleh H-MA.
 - 2026-11-28 prompt v3: scanner AI sekarang juga melihat aturan trade-nya sendiri (stop,
   target, 24 jam, biaya), posisi yang sedang terbuka di bukunya, tren 4 jam dan harian,
   perubahan funding/OI/L/S/taker, baris pasar (Fear & Greed, dominasi BTC, DXY, S&P, VIX,

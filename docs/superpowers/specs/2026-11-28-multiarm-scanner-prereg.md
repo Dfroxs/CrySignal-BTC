@@ -1,0 +1,133 @@
+# Pre-registration: H-MA, four AI configurations against a random coin
+
+Written 2026-11-28, before any v3 cycle and before any call with these four configurations.
+
+**Owner's decisions:**
+- "tidak ada anggaran maksimum. prioritasku menghasilkan profit": no cost cap;
+- "aku tidak menyuruh kamu adil": pick for profit, not for a fair comparison;
+- the models, chosen by the owner: Claude Opus 5.5, and Gemini 3.8 Flash for being Stable;
+- 4 AI arms plus random.
+
+**What this supersedes:** for v3 cycles, H-MA supersedes H-SC (`2026-11-17-claude-scanner-prereg.md`)
+and H-SC3/H-SC4 (`2026-11-28-gemini-scanner-prereg.md`). None of them has any v3 data. H-SC2
+stays stopped.
+
+## Arms
+
+All five arms see the v3 prompt, identical apart from each arm's own OPEN POSITIONS. They
+run on the same bar, at the cron's :05.
+
+| key | database | model | effort |
+|---|---|---|---|
+| claude_low | `scanner.db` | `claude-opus-5-5` | `output_config.effort` low |
+| claude_high | `scanner_claude_high.db` | `claude-opus-5-5` | high |
+| gemini_low | `scanner_gemini.db` | `gemini-3.8-flash` | `thinking_level` low |
+| gemini_high | `scanner_gemini_high.db` | `gemini-3.8-flash` | high |
+| random | `scanner_random.db` | none | deals claude_low's picks (count, sides, confidences) to random coins |
+
+- Models are constants in `agents.scanner.ARMS`. There is no `.env` override, so a host
+  setting can never split a test silently.
+- A model change is a new test, written as an addendum before it ships.
+- If Google retires `gemini-3.8-flash`, its arms stop and their tests are INCONCLUSIVE.
+
+Each AI arm has its own futures and spot demo books of $1,000 under the existing rules. The
+books are reported only, never criteria: they depend on overlapping exits.
+
+## Phase 0: trial (health only, never scored)
+
+While `agents.scanner.ARMS_FROM` is None, every arm, random included, writes to the trial
+twin of its database (`<name>_trial.db`). Trial picks and positions are never scored and
+never enter a balance.
+
+After at least 24 trial cycles per arm, these health gates are read per arm, and nothing
+else:
+
+| gate | pass |
+|---|---|
+| error share (incl. unparsed replies) | ≤ 5% |
+| latency | median ≤ 60 s, max ≤ 300 s |
+
+Cost has no gate (owner: no cap). It is measured and reported.
+
+- **Every arm passes:** `ARMS_FROM` and `WINDOW_FROM` are set to the next 00:00 UTC, in a
+  commit and an addendum written before that midnight.
+- **An arm fails:** that arm is dropped, in an addendum, and the window starts for the rest.
+  Returns are never looked at.
+
+## Unit, statistics, window
+
+- **Window:** v3 cycles with `bar_close >= ARMS_FROM`, scored once at ARMS_FROM + 90 days
+  (scoring day, `scripts/multiarm_eval.py`).
+- **Per pick** (direction d = +1 LONG, −1 SHORT; r = 24h close-to-close return; m = the
+  universe mean of r):
+  - `excess = d × (r − m)`;
+  - `net = d × r − 0.20`, the futures round-trip cost.
+- **Per UTC day:** the mean over that day's picks.
+- **Inference:** a moving-block bootstrap over days (block 7, 5,000 draws, seed 2026). The
+  one-sided p is the share of bootstrap means ≤ 0.
+- **Eligibility per arm:**
+  - ≥ 90 days and ≥ 300 picks;
+  - error share ≤ 20% over the window.
+
+  An ineligible test is INCONCLUSIVE and does not enter its family's correction.
+
+## Tests
+
+Each family is Holm-corrected at one-sided α = 0.05.
+
+- **PASS:** Holm rejects the test and its mean is > 0.
+- **FAIL:** the mean is ≤ 0.
+- **INCONCLUSIVE:** anything else.
+
+| family | tests | statistic |
+|---|---|---|
+| **H-MA-S** selection | 4 (each arm) | day-mean excess > 0 |
+| **H-MA-P** profit | 4 (each arm) | day-mean net > 0, i.e. it made money after costs over a 24h hold |
+| **H-MA-T** thinking | 2 (Claude, Gemini) | paired day difference, high − low, > 0 (≥ 60 paired days) |
+| **H-MA-C** consensus | 1 | see below |
+
+**H-MA-C, consensus.** A consensus pick is claude_high and gemini_high picking the same bar,
+the same coin and the same side, both cycles error-free.
+- **PASS needs both:**
+  - the day-mean excess is > 0 at p ≤ 0.05;
+  - on those days it beats claude_high's own day mean.
+- **Minimum:** ≥ 60 days and ≥ 100 consensus picks.
+
+The profit family is the owner's question, and it includes the market's direction. A PASS
+there with a FAIL in selection would mean the model rode a trend, not that it picked coins.
+Both are reported.
+
+## Reported, never criteria
+
+- every book's balance, profit factor and drawdown;
+- LONG and SHORT split;
+- 4h and 72h horizons;
+- confidence terciles;
+- agreement rates between arms;
+- tokens and dollars per arm;
+- latency.
+
+## A 1-month checkpoint
+
+About 30 days in, a report covers health, cost, agreement and books per arm. It decides
+nothing. Error share above 20% over 7 days stops that arm.
+
+## What each verdict licenses
+
+- **A PASS in H-MA-P and H-MA-S for an arm:** pre-registering a paper book driven by that
+  arm alone, with fixed sizing, on fresh days. Then, only if that also passes, the owner
+  decides about small real money.
+- **H-MA-C PASS:** the same, for a book driven by consensus picks.
+- **H-MA-T:** decides which effort the next tests use. It licenses nothing else.
+- **FAIL or INCONCLUSIVE:** no change. A new model or prompt is a new test.
+
+## Instrument
+
+- `agents/scanner.py`: `ARMS`, `ARMS_FROM`, `arm_db`, `active_db_names`.
+- `agents/llm.py`: `ask(effort=...)`.
+- `scripts/multiarm_eval.py`: `block_p`, `holm`, `score`.
+- Scoring day entry H-MA. H-SCD now runs after H-MA, on claude_low.
+- The alarm and the ops report watch only the databases the cron currently writes.
+- The dashboard shows all five accounts.
+
+All of this is committed before the first call with these configurations.
