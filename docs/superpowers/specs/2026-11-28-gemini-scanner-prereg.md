@@ -115,3 +115,10 @@ All of this is committed before the first live Gemini call.
 The Gemini arm asks the same v3 prompt as the Claude arm (see the H-SC prereg's addendum
 2026-11-28b): the same system prompt, the same table, and its own open positions. The trial
 and its health gates are unchanged. The longer prompt is measured there.
+
+## Addendum 2026-11-28c: superseded by H-MA
+
+H-SC3 and H-SC4 are replaced by H-MA (`2026-11-28-multiarm-scanner-prereg.md`). There are
+now two Gemini 3.8 Flash arms, thinking low and high, and the consensus test pairs the two
+high arms. `GEMINI_FROM` is replaced by `ARMS_FROM`, one trial and one window for every arm.
+No Gemini call had been made.

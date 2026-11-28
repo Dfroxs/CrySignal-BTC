@@ -263,3 +263,8 @@ The hybrid arm stopped (H-SC2, see `2026-11-28-gemini-scanner-prereg.md`). Every
 reported it beside the pure arm now reports the Gemini arm (`--gemini-db`), clipped to the
 pure window as before. Those parts are still reported only, never criteria. Nothing had been
 computed.
+
+## Amendment 2026-11-28c: runs after H-MA
+
+H-SCD now runs right after H-MA is scored, not after H-SC. It diagnoses claude_low, which
+keeps `scanner.db`, and reports the other three arms and random. Nothing had been computed.

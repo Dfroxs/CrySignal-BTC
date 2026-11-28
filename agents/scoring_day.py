@@ -24,7 +24,7 @@ import json
 import sqlite3
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,26 +48,18 @@ def tests(facts):
     on = lambda d: (lambda f, now: (now >= d, f"tanggal {d:%d %b %Y %H:%M} UTC"))
     out = "data/scoring"
     return [
-        # H-SC2 (Claude + engine) stopped 2026-11-28, never scored: prereg 2026-11-28-gemini-scanner.
-        ("H-SC3", "Gemini murni vs rata-rata 9 koin",
-         lambda f, now: (f["gemini_days"] >= 90 and f["gemini_picks"] >= 300,
-                         f'{f["gemini_days"]} dari 90 hari, {f["gemini_picks"]} dari 300 pilihan'),
-         [[PY, "scripts/scanner_eval.py", "--db", "data/scanner.db", "--gemini-db",
-           "data/scanner_gemini.db", "--only", "hsc3", "--out", f"{out}/H-SC3.json"]]),
-        ("H-SC4", "Claude + Gemini sepakat vs masing-masing",
-         lambda f, now: ("H-SC3" in f.get("scored", ()), "setelah H-SC3 dinilai"),
-         [[PY, "scripts/scanner_eval.py", "--db", "data/scanner.db", "--gemini-db",
-           "data/scanner_gemini.db", "--only", "hsc4", "--out", f"{out}/H-SC4.json"]]),
-        ("H-SC", "Claude murni vs rata-rata 9 koin",
-         lambda f, now: (f["pure_days"] >= 90 and f["pure_picks"] >= 300,
-                         f'{f["pure_days"]} dari 90 hari, {f["pure_picks"]} dari 300 pilihan'),
-         [[PY, "scripts/scanner_eval.py", "--db", "data/scanner.db", "--only", "hsc",
-           "--out", f"{out}/H-SC.json"]]),
-        # H-SCD (2026-11-19-scanner-diagnosis-prereg.md): discovery right after H-SC is scored;
+        # H-SC2 stopped 2026-11-28, never scored. H-SC, H-SC3 and H-SC4 are superseded for v3
+        # cycles by H-MA (prereg 2026-11-28-multiarm-scanner): scored once, ARMS_FROM + 90 days.
+        ("H-MA", "4 konfigurasi AI vs acak (seleksi, profit, thinking, konsensus)",
+         lambda f, now: ((f.get("arms_due") is not None and now >= f["arms_due"]),
+                         f'jendela mulai {f["arms_from"]}, dinilai {f["arms_due"]:%d %b %Y}'
+                         if f.get("arms_due") else "uji coba belum lolos (ARMS_FROM belum diisi)"),
+         [[PY, "scripts/multiarm_eval.py", "--data", "data", "--out", f"{out}/H-MA.json"]]),
+        # H-SCD (2026-11-19-scanner-diagnosis-prereg.md): discovery right after H-MA is scored;
         # its SHA-256 goes out in that message. Confirmation runs no sooner than 20 h later,
         # against the hash file written at discovery.
         ("H-SCD-1", "Diagnosis scanner: jalur, kondisi, mimic momentum (tahap penemuan)",
-         lambda f, now: ("H-SC" in f.get("scored", ()), "setelah H-SC dinilai"),
+         lambda f, now: ("H-MA" in f.get("scored", ()), "setelah H-MA dinilai"),
          [[PY, "scripts/scanner_diag.py", "--phase", "discovery", "--discovery",
            f"{out}/H-SCD-discovery.json", "--out", f"{out}/H-SCD-1.json"]]),
         ("H-SCD-2", "Diagnosis scanner: konfirmasi kondisi di paruh kedua",
@@ -94,11 +86,11 @@ def collect_facts(root=ROOT):
     """Counts the count-gated tests wait on. Counts only: no return or verdict is read."""
     from agents.dashboard import _v2_days
     data = Path(root) / "data"
-    from agents.scanner import GEMINI_FROM
+    from agents.scanner import ARMS_FROM
     pure = _v2_days(data / "scanner.db")
-    gem = _v2_days(data / "scanner_gemini.db") if GEMINI_FROM is not None else None   # trial: none
+    due = (datetime.fromisoformat(ARMS_FROM) + timedelta(days=90)) if ARMS_FROM else None
     f = {"pure_days": len(pure["days"]) if pure else 0, "pure_picks": pure["picks"] if pure else 0,
-         "gemini_days": len(gem["days"]) if gem else 0, "gemini_picks": gem["picks"] if gem else 0,
+         "arms_from": ARMS_FROM, "arms_due": due,
          "flip_events": 0, "run_start": None, "hscd_disc_age_h": None}
     sha = data / "scoring" / "H-SCD-discovery.sha256"
     if sha.exists():

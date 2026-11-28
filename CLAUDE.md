@@ -287,12 +287,16 @@ that are indistinguishable.
 
 ## Other processes on the VPS (read `PAPER_RUN.md` for their state)
 
-- **Scanner** (`agents/scanner.py`, cron `:05`): three arms, each with a futures and a spot
-  demo book of $1,000:
-  - Claude Sonnet 5.5 picks coins (`scanner.db`, H-SC);
-  - Gemini `gemini-3.8-flash` picks from the same prompt (`scanner_gemini.db`, H-SC3);
-    Claude + Gemini agreeing is H-SC4, scored from both arms' picks;
-  - a count-matched random arm (`scanner_random.db`).
+- **Scanner** (`agents/scanner.py`, cron `:05`): prompt v3 to four AI arms plus random
+  (H-MA, `docs/superpowers/specs/2026-11-28-multiarm-scanner-prereg.md`). Each arm has a
+  futures and a spot demo book of $1,000:
+  - Claude Opus 5.5, effort low (`scanner.db`) and high (`scanner_claude_high.db`);
+  - Gemini 3.8 Flash, thinking low (`scanner_gemini.db`) and high (`scanner_gemini_high.db`);
+  - a count-matched random arm (`scanner_random.db`), which deals Claude low's picks.
+
+  Models are constants in `ARMS`, with no `.env` override. H-MA tests selection, profit
+  after costs, thinking (high vs low) and consensus (both high arms), each family
+  Holm-corrected.
 
   The hybrid arm (Claude + engine score, H-SC2) stopped 2026-11-28 and is never scored.
   `scanner_hybrid.db` stays as history and in the backups; `--hybrid` still runs it.
@@ -302,10 +306,13 @@ that are indistinguishable.
   no balance, and they hold their coin's slot. To move the boundary again, change that one
   constant, add prereg addenda, and wrap fixture-dated tests with `_before_scanner_reset`.
 
-  `GEMINI_FROM` is H-SC3/H-SC4's own start. While it is None (phase 0), every Gemini cycle
-  goes to `scanner_gemini_trial.db` and is never scored. It is set only after the trial's
-  health gates pass (`docs/superpowers/specs/2026-11-28-gemini-scanner-prereg.md`). Without
-  `GEMINI_API_KEY` the arm is skipped.
+  `ARMS_FROM` is H-MA's start.
+  - **While it is None (phase 0),** every arm, random included, writes to `<db>_trial.db`,
+    never scored.
+  - **The alarm and the ops report watch only the databases the cron currently writes**
+    (`active_db_names`).
+  - **It is set,** together with `WINDOW_FROM`, only after every arm's health gates pass.
+  - **Without `GEMINI_API_KEY`** the Gemini arms are skipped.
 - **Dashboard** (`agents/dashboard.py`, user unit `spotsignal-dash`, `127.0.0.1:8080`, read-only):
   - tabs per method, each with a "Cara kerja" box;
   - open positions as tables grouped by method, coloured by book (futures purple, spot amber).
