@@ -123,8 +123,12 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
 - Circuit breaker (batas drawdown) dan baris performa di Telegram/terminal masih menghitung
   SEMUA run sejak run 1, belum per run.
 - Scanner juga di-reset: keenam buku (Claude murni, Claude + engine, acak; futures dan
-  spot) mulai $1.000, dan test scanner (H-SC, H-SC2, H-SCD) dihitung dari 2026-11-21
+  spot) mulai $1.000, dan test scanner (H-SC, H-SC2, H-SCD) dihitung dari 2026-11-29
   00:00 UTC. Posisi scanner dari sebelum itu juga "bawaan".
+- 2026-11-28 (hemat biaya): scanner pindah dari Claude Opus 5.5 ke **Sonnet 5.5**. Model baru
+  = test baru, jadi jendela dan keenam buku mulai lagi 2026-11-29 00:00 UTC. Data Opus
+  21–28 Nov disimpan tapi tidak dinilai. Opini exit Claude pindah ke Haiku 4.5 (berlaku
+  setelah restart bot berikutnya). Shadow entry (H-VG) tetap Opus.
 - Perbaikan data 2026-11-20: gold dan VIX dulu sering kosong (akhir pekan dan saat bar
   harian Yahoo berganti), sehingga kondisi gold_vix bernilai 0 di siklus itu; sudah
   diperbaiki. Alarm per jam kini juga memeriksa gold, VIX, DXY, S&P dan L/S.

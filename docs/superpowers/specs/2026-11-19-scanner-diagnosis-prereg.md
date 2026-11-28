@@ -250,3 +250,9 @@ H-SCD diagnoses H-SC's window, so it now starts at 2026-11-21 00:00 UTC, and it 
 on H-SC's scoring date. `scanner_diag` reads cycles through `scanner_eval.load` and the
 closed book rows from `WINDOW_FROM`. Every arm's window starts at the same bar. Nothing had
 been computed.
+
+## Amendment 2026-11-28: the window follows H-SC's restart again
+
+H-SC's model changed to Sonnet 5.5 and its window restarts at 2026-11-29 00:00 UTC. H-SCD
+follows it and still runs on H-SC's scoring date. It reads the same `WINDOW_FROM`. Its
+"one model at a time" rule now means Sonnet only. Nothing had been computed.

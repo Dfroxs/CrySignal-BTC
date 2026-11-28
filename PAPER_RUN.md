@@ -2,6 +2,17 @@
 
 **Rewritten 2026-10-09, when run 3 started. Read this first when you come back.**
 
+**2026-11-28: AI cost cut (owner: "ingin saya hemat lagi").**
+- **What happened first:** the API usage limit stopped both Claude scanner arms and the
+  shadow agents from 14:05 UTC. The owner raised the limit, and the 17:05 cycle was OK.
+  Lost bars: 14:00, 15:00 and 16:00, shown as `LLMError` rows.
+- **Scanner:** now on Sonnet 5.5 (`SCANNER_MODEL` in the VPS `.env`, set 2026-11-28).
+  - `WINDOW_FROM` moves to 2026-11-29 00:00 UTC, and the six books reset to $1,000.
+  - It needs the PR pulled, a cron job picks it up, then `spotsignal-dash` restarted.
+  - If pulled after 00:05 on 11-29, the first book positions are sized on the old balance.
+- **Exit shadow:** moves to Haiku 4.5 at the **next bot restart**. It does not end H-VG.
+- **The run itself is unchanged:** bot, thresholds, H-VG, H-VR/H-BS.
+
 **Run 5's start moved again, to 2026-11-20 17:57:21 UTC at `f10a685`** (PRs #73, #74, #75).
 This is the run that counts.
 - **Bot:** restarted at 17:57:15, pid 424373. `spotsignal-qa` and `spotsignal-dash`
