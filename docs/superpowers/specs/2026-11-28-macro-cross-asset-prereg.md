@@ -75,7 +75,7 @@ There is no profit claim either way.
 - ICs at 72h;
 - `vix_level`;
 - quintile means of the forward return;
-- the engine's own thresholded events (DXY ±0.3%, S&P ±0.3%, gold ±0.5%, VIX +3%), each as
+- the engine's own thresholded events (DXY ±0.3%, S&P ±0.5%, gold ±0.5%, VIX +3%), each as
   the mean forward return on event days minus the all-days mean;
 - yearly ICs.
 
@@ -83,3 +83,8 @@ There is no profit claim either way.
 
 `scripts/macro_cross_asset_ic.py`, tests in `test_pipelines.py`. Both are committed before
 the first run. Offline, on a workstation.
+
+## Correction 2026-11-28, before any run
+
+The S&P event threshold in "Reported" was written as ±0.3%. The engine uses ±0.5%
+(`signals/market_data.py`). This affects a reported item only, and no figure existed.
