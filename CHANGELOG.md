@@ -4,6 +4,31 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — results: H-EX FAIL (no exit rule makes random entries profitable; books keep E0)
+
+Run under `docs/superpowers/specs/2026-11-28-exit-rules-prereg.md`, where the prereg
+(`f8eb406`) and the instrument (`3dc43d8`) were committed before the run. Results are in
+`2026-11-28-exit-rules-results.md`.
+
+**Setup:**
+- 9 coins on 1h bars, entries at 00/08/16 UTC in both directions, 6 exit rules, about 39k
+  trades per rule.
+- Discovery: 2024–2025 cells.
+
+**Discovery result:**
+- No rule reached 12 of 18 positive cells. The best were the trailing rules E5 (6/18,
+  −0.092 pp) and E4 (2/18, −0.094 pp).
+- Their gains came from the market's direction: LONGs gained in 2024–25 and lost in 2026.
+- Confirmation did not run, per the prereg.
+
+**Also found:**
+- E0, the books' rule, reaches its target in 0.9% of trades.
+- Symmetric rules net exactly −cost by construction, because of the direction pair.
+
+**Conclusion:** profit must come from the entry (H-MA), not from the exit. No book change.
+
+---
+
 ## 2026-11-28 — scanner: four AI arms (Claude Opus 5.5 / Gemini 3.8 Flash × low / high) + random, H-MA
 
 Owner: "tidak ada anggaran maksimum. prioritasku menghasilkan profit". The owner chose
