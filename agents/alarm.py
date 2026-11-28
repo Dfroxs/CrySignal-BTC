@@ -154,8 +154,32 @@ def collect_file_facts(data_dir, now):
     def age_h(paths):
         ts = [p.stat().st_mtime for p in paths]
         return round((now.timestamp() - max(ts)) / 3600, 1) if ts else None
-    backups = {prefix: age_h((data / "backups").glob(f"{prefix}-*.db"))
-               for prefix, src in BACKUPS if (data / src).exists()}
+    def young(src):
+        """A scanner database whose first cycle is under MAX_FILE_AGE_H old has not yet met a
+        03:00 backup: no backup is expected, so none is checked (a new arm or trial twin)."""
+        try:
+            con = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+            try:
+                first = con.execute("SELECT MIN(timestamp) FROM scan_cycles").fetchone()[0]
+            finally:
+                con.close()
+        except sqlite3.Error:
+            return False
+        if not first:
+            return True
+        t = datetime.fromisoformat(first.replace(" ", "T"))
+        t = t if t.tzinfo else t.replace(tzinfo=now.tzinfo)
+        return (now - t).total_seconds() / 3600 < MAX_FILE_AGE_H
+
+    backups = {}
+    for prefix, src in BACKUPS:
+        path = data / src
+        if not path.exists():
+            continue
+        found = list((data / "backups").glob(f"{prefix}-*.db"))
+        if not found and prefix != "db" and young(path):
+            continue
+        backups[prefix] = age_h(found)
     derivs = data / "derivs"
     stamp = data / "backups" / ".offsite_ok"      # written by the Mac after a verified pull
     return {"backup_age_h": backups,

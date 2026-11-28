@@ -4,6 +4,36 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — dashboard + alarm fixes for the multi-arm trial
+
+Found on the live page after the deploy at `bb88c4e`, which showed "5 masalah".
+
+**Fixes:**
+- **False backup alarm.** The five new trial databases were flagged "backup tidak ada" one
+  hour after they were created, by the dashboard and by the hourly Telegram alarm. A scanner
+  database whose first cycle is younger than one backup cycle (`MAX_FILE_AGE_H`) is no longer
+  checked until it has met a 03:00 backup.
+- **The trial was invisible.** The dashboard read the empty scored databases. It now reads
+  the databases the cron writes now (`arm_db`): the trial twins before `ARMS_FROM`, the scored
+  ones from it. The trial is labelled "uji coba, tidak dinilai".
+- **Stale labels:**
+  - three AI accounts said "Claude + skor engine bot BTC", and each now shows its own method;
+  - "Tiga akun" is now four AIs plus random;
+  - "Claude memilih dari 9 koin" is now "4 AI memilih dari 9 koin";
+  - "Biaya Claude API" is now "Biaya AI (Claude + Gemini)";
+  - "Cara kerja Scanner Claude" is now "Scanner AI".
+- The technical detail lists calls, failures and cost for every AI arm, not only Claude low.
+
+**Tests:**
+- `test_dashboard_shows_the_trial_databases_while_arms_from_is_unset` (new);
+- the alarm test now covers a young database;
+- the four-arm test no longer reads the workstation's `.env`;
+- 369/370 pass. The one failure is the pre-existing `resting orders` test.
+
+**Deploy:** `git pull` and restart `spotsignal-dash`. The bot is untouched.
+
+---
+
 ## 2026-11-28 — prereg: run-6 engine changes (H-R6)
 
 `docs/superpowers/specs/2026-11-28-run6-engine-prereg.md`, written before any run-6 cycle.

@@ -479,12 +479,17 @@ def collect(root, db, scanner_db, now=None, run=None):
     part("host", lambda: host_facts(root, now, run))
     part("db", lambda: db_facts(db, now, run_start))
     part("macro", lambda: macro_facts(root, now))
-    part("scanner", lambda: scanner_facts(scanner_db))
+    # The databases the cron writes now: the trial twins before ARMS_FROM, so the owner can
+    # watch the trial; the scored ones from it (multi-arm prereg 2026-11-28).
+    from agents.scanner import ARMS_FROM, arm_db
+    live = lambda name: Path(scanner_db).with_name(arm_db(name, now.isoformat()).name)
+    out["scanner_trial"] = ARMS_FROM is None or now.isoformat() < ARMS_FROM
+    part("scanner", lambda: scanner_facts(live(Path(scanner_db).name)))
     px = {c["coin"]: c["price"] for c in ((out.get("scanner") or {}).get("coins") or []) if c["price"]}
     for key, name in (("claude_high", "scanner_claude_high.db"), ("gemini", "scanner_gemini.db"),
                       ("gemini_high", "scanner_gemini_high.db")):
-        part(key, lambda name=name: scanner_facts(Path(scanner_db).with_name(name), px))
-    part("random", lambda: scanner_facts(Path(scanner_db).with_name("scanner_random.db"), px))
+        part(key, lambda name=name: scanner_facts(live(name), px))
+    part("random", lambda: scanner_facts(live("scanner_random.db"), px))
     part("tests", lambda: test_progress(scanner_db, now))
     part("runs", lambda: run_history(db, root))
     part("cost", lambda: cost_facts(db, root, now))
@@ -1167,7 +1172,8 @@ def _picks_tab(f):
         fc = c["f"] or {}
         rows.append(f'<tr><th scope="row">{e(c["coin"])}</th><td class="n">{_pnl(fc.get("ret_24h_pct"), 2, "%")}</td>'
                     + "".join(cells) + "</tr>")
-    P = [f'<section><h2>Pilihan jam ini</h2><p class="lede">Bar {_t(bar)} UTC. Tiga akun, sembilan koin. '
+    trial = " <b>Uji coba</b>: belum dinilai." if f.get("scanner_trial") else ""
+    P = [f'<section><h2>Pilihan jam ini</h2><p class="lede">Bar {_t(bar)} UTC. Empat AI dan akun acak, sembilan koin.{trial} '
          'Titik berarti tidak dipilih. <b>Acak</b> mendapat jumlah dan arah yang sama dengan Claude low, '
          'tapi koinnya diundi.</p><div class="scroll"><table class="matrix"><thead><tr><th>koin</th>'
          f'<th class="n">24 jam</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>']
@@ -1218,7 +1224,7 @@ def _picks_tab(f):
     det.append('<p class="note">Aturan semua akun pilih koin: tiap posisi 10% saldo, satu posisi per koin, stop '
                '1,5×ATR, target 3×ATR, ditutup paling lama 24 jam. Biaya futures 0,20%, spot 0,30%. Akun spot '
                'hanya mengambil LONG.</p>')
-    det.append(_cost_note(s))
+    det.append(_cost_note(s, f))
     P.append('<details class="tech"><summary>Detail teknis</summary>' + "".join(det) + "</details>")
     return "".join(P)
 
@@ -1330,9 +1336,12 @@ def _btc_tab(f, now):
     return "".join(P)
 
 
-def _cost_note(s):
-    """The scanner's call count and cost since it started, in the page's own money format."""
-    return f'<p class="note">Panggilan Claude low: {s["cycles"]}, gagal {s["errors"]}, biaya {_money(s["usd"])}.</p>'
+def _cost_note(s, f=None):
+    """Every AI arm's call count, failures and cost since its database began."""
+    arms = [(name, (f or {}).get(key)) for key, name, _ in ARMS if key != "random"] if f else [("Claude low", s)]
+    parts = [f'{e(name)}: {a["cycles"]} panggilan, gagal {a["errors"]}, {_money(a["usd"])}'
+             for name, a in arms if a]
+    return '<p class="note">' + " · ".join(parts) + ".</p>"
 
 
 def _system_tab(f, now):
@@ -1343,7 +1352,7 @@ def _system_tab(f, now):
     if c:
         bud = c.get("budget")
         over = bud and c["llm_usd_projected_month"] > bud
-        P.append('<section><h2>Biaya Claude API</h2><dl class="kv">'
+        P.append('<section><h2>Biaya AI (Claude + Gemini)</h2><dl class="kv">'
                  f'<div><dt>24 jam terakhir</dt><dd>{_money(c["llm_usd_24h"])}</dd></div>'
                  f'<div><dt>Bulan ini</dt><dd>{_money(c["llm_usd_mtd"])}</dd></div>'
                  f'<div><dt>Perkiraan akhir bulan</dt><dd class="{"neg" if over else ""}">'
@@ -1419,8 +1428,7 @@ def _board(f):
         base = rnd if key != "random" else {}
         cells = "".join(_cell(a.get(bk), base.get(bk), "acak") for bk, _ in BOOKS_LABEL)
         cls = " base" if key == "random" else ""
-        hint = "patokan: koin diundi" if key == "random" else (
-            "Claude memilih sendiri" if key == "scanner" else "Claude + skor engine bot BTC")
+        hint = "patokan: koin diundi" if key == "random" else METHODS[key][1]
         rows.append(f'<div class="brow{cls}"><div class="who"><i style="background:{col}"></i><b>{e(name)}</b>'
                     f'<small>{e(hint)}</small></div>{cells}</div>')
     ac, ca = d.get("account"), d.get("claude_account")
@@ -1429,11 +1437,15 @@ def _board(f):
            f'<div class="brow"><div class="who"><i style="background:var(--c1)"></i><b>BTC + saran Claude</b>'
            f'<small>posisi yang ditolak Claude dilewati</small></div><div class="wide">{_cell(ca, ac, "bot")}</div></div>')
     return ('<section class="board" aria-label="Papan skor akun demo">'
-            '<div class="ghead"><h2>Claude memilih dari 9 koin</h2><span>futures</span><span>spot</span></div>'
+            '<div class="ghead"><h2>4 AI memilih dari 9 koin' + (' <small class="mute">· uji coba, tidak dinilai</small>'
+                                                                  if f.get("scanner_trial") else '') +
+            '</h2><span>futures</span><span>spot</span></div>'
             + "".join(rows)
             + '<div class="ghead two"><h2>Bot BTC</h2><span>futures + spot</span></div>' + btc
             + '<p class="note">Semua uang demo, modal $1.000 per akun. "vs acak" adalah selisih dengan akun Acak '
-              'di kolom yang sama: angka inilah yang menunjukkan apakah pilihan Claude lebih baik dari undian.</p>'
+              'di kolom yang sama: angka inilah yang menunjukkan apakah pilihan AI lebih baik dari undian.'
+              + (' Selama uji coba akun-akun ini memakai database uji coba dan tidak dihitung di tes.' if f.get("scanner_trial") else '')
+              + '</p>'
               '</section>')
 
 
@@ -1862,7 +1874,7 @@ def render(f):
               + '<section class="wide-pane">' + _position_lines(f) + "</section>"
               + '<section class="wide-pane"><div class="pane">' + _stats(f) + "</div></section>"
               + '<section class="wide-pane">' + _activity(f) + "</section>",
-              "koin": _how("Scanner Claude", HOW_SCANNER, "scanner") + _scanner_positions(f) + _picks_tab(f),
+              "koin": _how("Scanner AI", HOW_SCANNER, "scanner") + _scanner_positions(f) + _picks_tab(f),
               "btc": _how("Bot BTC", HOW_BTC, "btc") + _btc_tab(f, now) + _runs(f), "sistem": _system_tab(f, now)}
     for k, _ in TABS:
         P.append(f'<div class="tabpanel" role="tabpanel" id="tab-{k}" aria-labelledby="t-{k}">{panels[k]}</div>')
