@@ -41,6 +41,8 @@ nothing; missing data costs the run.
   - **Closed 2026-11-28:** cross-asset inputs (H-MK).
     - The S&P 500 condition is **WRONG-WAY**: a falling S&P comes before a better BTC day.
     - DXY, gold and VIX are INCONCLUSIVE.
+  - **Closed 2026-11-28:** basis and funding after August (H-F4) are INCONCLUSIVE. The
+    pooled IC is about 0, and BTC flipped sign. H-F's effect is not visible on fresh data.
 
 So the route to profit is probably **not** retuning existing weights, thresholds or
 gates. That has been tried, and it produced the noise-fitted values above.

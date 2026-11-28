@@ -4,6 +4,23 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — results: H-F4, basis and funding after August INCONCLUSIVE (pooled IC ≈ 0; BTC flips sign)
+
+This replicates H-F's z168 IC on fresh data: 2026-08-30 to 11-26, six perps. The prereg and
+instrument were committed (`d9fadc7`) before the fetch. The fetch ran on the VPS in `/tmp`,
+read-only, and was cleaned up.
+
+**Results:**
+- basis: pooled IC −0.002, CI [−0.071, +0.028];
+- funding: pooled IC −0.012, CI [−0.107, +0.027];
+- BTC alone is +0.08 / +0.11, the opposite of H-F.
+
+**Conclusion:** no current evidence either way, so no change. H-F's earlier case for
+neutralising the engine's bullish basis reading stands. Results are in
+`docs/superpowers/specs/2026-11-28-hf4-replication-results.md`.
+
+---
+
 ## 2026-11-28 — results: H-MK, the S&P 500 condition is WRONG-WAY; DXY, gold and VIX INCONCLUSIVE
 
 The first test of the engine's cross-asset inputs. `backtest.py` scores them NEUTRAL, and the
