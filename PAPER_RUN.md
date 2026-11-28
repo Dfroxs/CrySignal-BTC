@@ -2,6 +2,13 @@
 
 **Rewritten 2026-10-09, when run 3 started. Read this first when you come back.**
 
+**2026-11-28: run-6 engine plan pre-registered** (`2026-11-28-run6-engine-prereg.md`).
+- **The plan:** S&P disabled with its own checkpoint, the greed SELL bonus removed, and three
+  live variants (S&P back, S&P flipped, DXY and gold off).
+- **Status:** not built and not deployed.
+- **Earliest clean start:** 2027-02-18 18:00 UTC, after H-VG. An earlier start truncates
+  H-VG and H-VR/H-BS, and is the owner's call.
+
 **2026-11-28: multi-arm scanner H-MA** (prereg `2026-11-28-multiarm-scanner-prereg.md`).
 - **Arms:** four AI arms (Claude Opus 5.5 low and high, Gemini 3.8 Flash low and high) plus
   random. They supersede H-SC, H-SC3 and H-SC4.
