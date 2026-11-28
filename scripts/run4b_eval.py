@@ -8,7 +8,7 @@ Two run-4 part-B candidates, both on the first 60 days of run 4's own futures cy
 - H-BS: which way does the futures basis point? Two-sided, because H-F (2020-2026 history)
   found it bearish and H-L1 (run 3 live) found it bullish.
 
-    # on the VPS (or a pulled DB copy), on or after 2027-01-19 17:57:15 UTC:
+    # on the VPS (or a pulled DB copy), on or after 2027-01-27 21:51:54 UTC:
     ./venv/bin/python scripts/run4b_eval.py --db data/signal_history.db --out data/run4b_result.json
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.live_ic import HORIZON, block_ic, health, load_cycles, paired_ic_diff  # noqa: E402
 
-FROM = pd.Timestamp("2026-11-20 17:57:15")          # S/R-off restart (amendment 4); was 11-20 17:05:03
+FROM = pd.Timestamp("2026-11-28 21:51:54")          # run 6 start (amendment 2026-11-28); was 11-20 17:57:15
 END = FROM + pd.Timedelta(days=60)                   # window end and earliest scoring date
 MIN_N = 1000                                          # cycles with every input present
 

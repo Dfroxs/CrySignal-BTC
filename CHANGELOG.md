@@ -4,6 +4,21 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — run 6 started (21:51:54 UTC, `12d6338`); H-VG and H-VR/H-BS windows restart there
+
+**What was done:** run 5 was archived (manifest, plus a FINAL DB backup with integrity ok),
+the new manifest was written, and the bot was respawned (pid 530254). #24 is carried.
+
+**Windows:** the scorer constants move to the run-6 start, per the amendments of this date:
+- `veto_gate_eval.FROM` → 2026-11-28 21:51:54, scored 2027-02-26;
+- `run4b_eval.FROM` → the same, scored 2027-01-27;
+- the dashboard's `FIXED_TESTS` follow, and the guard test passes.
+
+**Tests:** the window tests moved. 373/374 pass; the one failure is the pre-existing
+`resting orders` test.
+
+---
+
 ## 2026-11-28 — run 6 engine (built): S&P off on its own checkpoint, greed SELL bonus off, run-scoped breaker, 3 live variants
 
 Owner: "oke mulai sekarang, run 6 baru". Pre-registered in
