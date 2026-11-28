@@ -109,3 +109,9 @@ Two outcomes can still act:
 - Tests are in `test_pipelines.py`.
 
 All of this is committed before the first live Gemini call.
+
+## Addendum 2026-11-28b: prompt v3
+
+The Gemini arm asks the same v3 prompt as the Claude arm (see the H-SC prereg's addendum
+2026-11-28b): the same system prompt, the same table, and its own open positions. The trial
+and its health gates are unchanged. The longer prompt is measured there.

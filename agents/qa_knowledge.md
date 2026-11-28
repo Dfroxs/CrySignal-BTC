@@ -132,6 +132,11 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
   baik). Gemini mulai dengan uji coba kesehatan (kecepatan, error, biaya) yang tidak
   dinilai; jendela 90 harinya baru mulai setelah uji coba lolos. Laporan 1 bulan hanya
   gambaran, bukan dasar keputusan.
+- 2026-11-28 prompt v3: scanner AI sekarang juga melihat aturan trade-nya sendiri (stop,
+  target, 24 jam, biaya), posisi yang sedang terbuka di bukunya, tren 4 jam dan harian,
+  perubahan funding/OI/L/S/taker, baris pasar (Fear & Greed, dominasi BTC, DXY, S&P, VIX,
+  emas) dan jam menuju rilis ekonomi besar berikutnya. Prompt baru = test baru: hanya cycle
+  v3 yang dinilai.
 - 2026-11-28 (hemat biaya): scanner pindah dari Claude Opus 5.5 ke **Sonnet 5.5**. Model baru
   = test baru, jadi jendela dan keenam buku mulai lagi 2026-11-29 00:00 UTC. Data Opus
   21–28 Nov disimpan tapi tidak dinilai. Opini exit Claude pindah ke Haiku 4.5 (berlaku

@@ -2,6 +2,14 @@
 
 **Rewritten 2026-10-09, when run 3 started. Read this first when you come back.**
 
+**2026-11-28: scanner prompt v3** (H-SC addendum 2026-11-28b).
+- **What it adds:** the trade rules, open positions, HTF, derivative changes, a market
+  line, and a macro line.
+- **Only v3 cycles are scored.** The start bar of the v3 windows is fixed in the multi-arm
+  prereg that follows, before anything could be scored.
+- **Live** at the first scanner cron after `git pull`, with no restart. The BTC bot is not
+  touched: the scanner only reads `cycle_log` and `macro_events.csv`.
+
 **2026-11-28: hybrid arm → Gemini (prereg `2026-11-28-gemini-scanner-prereg.md`).**
 - **H-SC2 is stopped** and never scored.
 - **The Gemini arm runs a trial first:** `GEMINI_FROM` is None, and cycles go to

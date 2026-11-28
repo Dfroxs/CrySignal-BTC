@@ -4,6 +4,37 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — scanner prompt v3: trade rules, open positions, HTF, derivative changes, market, macro
+
+Owner: "kerjakan prompt v3", after an input audit. The v2 input was clean: 188 cycles and
+0–0.1% nulls. But the model never saw how its picks are traded or what it already held. On
+11-23 it stacked SHORTs that one squeeze stopped together.
+
+**Added to every cycle's input:**
+- the books' rules and a profit goal, in `SYSTEM`;
+- `stop_pct` and `target_pct`;
+- 4h and daily trend fields and `ret_30d_pct` (`htf_features`, closed bars only);
+- `funding_avg_24h_pct`, `oi_change_4h_pct`, `ls_change_24h` and `taker_ratio_24h`;
+- a MARKET line from the BTC bot's `cycle_log` (`market_context`: ≤2h old, never after the
+  decision, a 0 level = null);
+- a MACRO line (`macro_context`);
+- OPEN POSITIONS (`open_positions`).
+
+Columns now come in a fixed order (`COLUMNS`). `PROMPT_VERSION` is `v3`, so only v3 cycles
+are scored. Addenda are in the H-SC and Gemini preregs.
+
+**Dry run on the VPS** (read-only, no model asked): 0 nulls, a table of 2,257 characters,
+and a system prompt of 2,577 characters.
+
+**Tests:**
+- `test_scanner_v3_market_macro_and_open_positions_reach_the_prompt` (new);
+- the snapshot test checks the v3 columns, and the fake fapi honours intervals and serves
+  `fundingRate`;
+- fixtures moved to v3;
+- 364/365 pass. The one failure is the pre-existing `resting orders` test.
+
+---
+
 ## 2026-11-28 — scanner: hybrid arm replaced by Gemini (H-SC3, H-SC4), trial first
 
 Owner: "ganti hybrid dengan gemini", to compare Claude with Gemini side by side.

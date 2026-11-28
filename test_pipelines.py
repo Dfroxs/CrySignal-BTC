@@ -6623,14 +6623,17 @@ def _scanner_get(n_bars=210, now_ms=None, lag=()):
             return [{"symbol": c + "USDT", "lastFundingRate": "0.0001", "markPrice": "101",
                      "indexPrice": "100"} for c in UNIVERSE]
         if path == "/fapi/v1/klines":
-            end = forming - (2 * BAR_MS if coin in lag else 0)
+            step = {"4h": 4 * BAR_MS, "1d": 24 * BAR_MS}.get((params or {}).get("interval"), BAR_MS)
+            end = (forming // step * step) - (2 * BAR_MS if coin in lag and step == BAR_MS else 0)
             k = 1 + UNIVERSE.index(coin) / 1000
-            return [[end - (n_bars - 1 - j) * BAR_MS, 100 * k ** j, 100 * k ** j * 1.01,
+            return [[end - (n_bars - 1 - j) * step, 100 * k ** j, 100 * k ** j * 1.01,
                      100 * k ** j * 0.99, 100 * k ** j, 10 + j % 3] for j in range(n_bars)]
+        if path == "/fapi/v1/fundingRate":
+            return [{"fundingRate": r} for r in ("0.0001", "0.0002", "0.0003")]
         if path.endswith("openInterestHist"):
             return [{"sumOpenInterestValue": str(1000 + j)} for j in range(25)]
         if path.endswith("globalLongShortAccountRatio"):
-            return [{"longShortRatio": "1.5"}]
+            return [{"longShortRatio": str(1.2 + j * 0.0125)} for j in range(25)]
         if path.endswith("takerlongshortRatio"):
             raise RuntimeError("451")
         raise AssertionError(path)
@@ -6656,16 +6659,31 @@ def test_scanner_snapshot_uses_closed_bars_and_passes_numbers_only():
         assert d is None or all(v is None or isinstance(v, (int, float)) for v in d.values()), c
     # 8 values rounded to 2 decimals drift by at most 8 x 0.005
     assert abs(sum(d["ret_24h_vs_universe_pct"] for d in ctx["coins"].values() if d)) < 0.05
-    assert ctx["prompt"] == s.PROMPT_VERSION == "v2" and ctx["coins"]["ETH"]["funding_pct"] is not None
+    assert ctx["prompt"] == s.PROMPT_VERSION == "v3" and ctx["coins"]["ETH"]["funding_pct"] is not None
     eth = ctx["coins"]["ETH"]
     assert eth["ret_4h_pct"] == round(eth["ret_4h_pct"], 2), "returns are shown at 2 decimals"
     t = s.render_table(ctx)
     lines = t.splitlines()
-    assert lines[1].startswith("coin,ret_1h_pct,") and t.count("ret_1h_pct") == 1, "column names once"
-    assert len(lines) == 2 + 8 and not any(l.startswith("DOGE,") for l in lines), "a missing coin has no row"
-    btc_row = dict(zip(lines[1].split(","), next(l for l in lines if l.startswith("BTC,")).split(",")))
+    h = next(i for i, l in enumerate(lines) if l.startswith("coin,"))
+    assert lines[h].startswith("coin,ret_1h_pct,") and t.count("ret_1h_pct") == 1, "column names once"
+    assert len(lines) == h + 1 + 8 and not any(l.startswith("DOGE,") for l in lines), "a missing coin has no row"
+    assert lines[1].startswith("MARKET: fear_greed=null") and lines[2].startswith("MACRO: ")
+    assert lines[3] == "OPEN POSITIONS: none", lines[3]
+    btc_row = dict(zip(lines[h].split(","), next(l for l in lines if l.startswith("BTC,")).split(",")))
+    # prompt v3 columns: HTF, derivative changes and the book's own levels
+    assert list(ctx["coins"]["BTC"]) == list(s.COLUMNS), "fixed column order"
+    b3 = ctx["coins"]["BTC"]
+    assert b3["funding_avg_24h_pct"] == 0.02 and b3["ls_change_24h"] == 0.3 and b3["oi_change_4h_pct"] > 0
+    assert b3["taker_ratio_24h"] is None, "the failing taker endpoint nulls both taker fields"
+    assert abs(b3["stop_pct"] - round(1.5 * s.BOOK_ATR_SCALE * b3["atr_pct"], 2)) <= 0.011
+    assert abs(b3["target_pct"] - 2 * b3["stop_pct"]) <= 0.011
+    assert b3["close_vs_ema200_4h_pct"] == 0.0 and b3["ret_30d_pct"] == 0.0, "BTC is flat in the fake"
+    e3 = ctx["coins"]["ETH"]
+    assert e3["close_vs_ema200_1d_pct"] > 0 and e3["close_vs_ema50_1d_pct"] > 0 and e3["ret_30d_pct"] > 0, \
+        "a rising coin sits above its daily EMAs (the forming 4h/1d bar is dropped)"
+    assert "HOW A PICK IS TRADED" in s.SYSTEM and "make money after costs" in s.SYSTEM
     assert btc_row["taker_ratio"] == "null" and btc_row["basis_pct"] == "1.0"
-    assert len(t) < 0.6 * len("Scanner input (JSON):\n" + json.dumps(ctx, indent=1)), "the point of v2"
+    assert len(t) < 0.6 * len("Scanner input (JSON):\n" + json.dumps(ctx, indent=1)), "the table stays compact"
     assert "CSV table" in s.SYSTEM and "leave out is NONE" in s.SYSTEM and "{} means NONE" in s.SYSTEM
     p = s.parse_picks('x {"BTC": {"side": "LONG", "confidence": 70, "reason": "ok"}} y', ["BTC", "ETH"])
     assert p["BTC"]["side"] == "LONG" and p["ETH"] == {"side": "NONE", "confidence": None, "reason": ""}
@@ -6966,6 +6984,67 @@ def test_scanner_eval_consensus_is_same_bar_coin_and_side_and_its_verdict_needs_
     assert e.consensus_verdict(up[:59], up[:59] - 0.2, 150, 0.0, 0.0)[0] == "INCONCLUSIVE", "fewer than 60 days"
     assert e.consensus_verdict(up, up - 0.2, 150, 0.0, 0.21)[0] == "INCONCLUSIVE", "Gemini errors above 20%"
     assert e.main(["--only", "hsc3", "--gemini-db", "/nonexistent.db"]) == 1, "nothing is scored in the trial"
+
+
+def test_scanner_v3_market_macro_and_open_positions_reach_the_prompt():
+    """Prompt v3 (H-SC addendum 2026-11-28b): the BTC bot's market row when fresh (0 = a
+    failed fetch = null), hours to the next pending high-impact release, and the arm's own
+    open positions with hours held and P&L at the bar close."""
+    import os, sqlite3, tempfile
+    from datetime import UTC, datetime
+    from agents import scanner as s
+    d = tempfile.mkdtemp()
+    bar = datetime(2026, 11, 28, 19, tzinfo=UTC)
+    ms = int(bar.timestamp() * 1000)
+    hist = os.path.join(d, "h.db")
+    c = sqlite3.connect(hist)
+    c.execute("CREATE TABLE cycle_log (id INTEGER PRIMARY KEY, timestamp TEXT, mode TEXT, fear_greed INT, "
+              "btc_dom REAL, stablecoin_b REAL, dxy REAL, dxy_change REAL, sp500 REAL, sp500_change REAL, "
+              "vix REAL, vix_change REAL, gold REAL, gold_change REAL)")
+    c.execute("INSERT INTO cycle_log VALUES (1,'2026-11-28 15:01:03','futures',50,55,240,104,0.1,7000,0.2,20,1,3600,0.3)")
+    c.commit()
+    now = datetime(2026, 11, 28, 19, 5, tzinfo=UTC)
+    assert set(s.market_context(ms, hist, now).values()) == {None}, "a row older than 2h is stale"
+    c.execute("INSERT INTO cycle_log VALUES (2,'2026-11-28T19:01:03+00:00','futures',10,57.8,243.2,0,0,"
+              "7297.49,1.597,23.81,-11.16,3639.6,2.94)")
+    c.execute("INSERT INTO cycle_log VALUES (3,'2026-11-28 19:01:04','spot',99,1,1,1,1,1,1,1,1,1,1)")
+    c.commit(); c.close()
+    m = s.market_context(ms, hist, now)
+    assert m == {"fear_greed": 10, "btc_dom_pct": 57.8, "stablecoin_mcap_b": 243.2, "dxy_change_pct": None,
+                 "sp500_change_pct": 1.6, "vix": 23.81, "vix_change_pct": -11.16, "gold_change_pct": 2.94}, m
+    assert set(s.market_context(ms, hist, datetime(2026, 11, 28, 19, 0, tzinfo=UTC)).values()) == {None}, \
+        "a row stored after the decision is never read"
+    assert set(s.market_context(ms, os.path.join(d, "none.db"), now).values()) == {None}
+    cal = os.path.join(d, "macro.csv")
+    open(cal, "w").write("timestamp,event,impact,actual,forecast,previous\n"
+                         "11-28-2026 6:00pm,Past,High,N/A,1,1\n"
+                         "11-28-2026 9:30pm,Soon,High,N/A,1,1\n"
+                         "11-29-2026 1:00am,Low one,Medium,N/A,1,1\n"
+                         "11-29-2026 8:00pm,Later,High,N/A,1,1\n"
+                         "11-28-2026 8:00pm,Done,High,0.3%,1,1\n")
+    assert s.macro_context(ms, cal) == {"hours_to_next_high_event": 2.5, "high_events_next_24h": 1}
+    assert s.macro_context(ms, os.path.join(d, "none.csv")) == {"hours_to_next_high_event": None,
+                                                               "high_events_next_24h": None}
+    con = s.connect(os.path.join(d, "arm.db"))
+    con.execute("INSERT INTO scan_positions (book, coin, side, opened_bar, entry, stop, target, size_usd) "
+                "VALUES ('futures','SOL','SHORT','2026-11-28T09:00:00+00:00',100,108,84,100), "
+                "('spot','ETH','LONG','2026-11-28T18:00:00+00:00',50,46,58,100)")
+    con.execute("INSERT INTO scan_positions (book, coin, side, opened_bar, entry, stop, target, size_usd, "
+                "closed_bar) VALUES ('futures','ADA','LONG','2026-11-28T01:00:00+00:00',1,0.9,1.2,100,"
+                "'2026-11-28T05:00:00+00:00')")
+    snap = {"bar_close_ms": ms, "coins": {"SOL": {"close": 104.0}, "ETH": {"close": 51.0}}}
+    pos = s.open_positions(con, snap)
+    assert pos == [{"book": "futures", "coin": "SOL", "side": "SHORT", "hours_held": 10.0, "pnl_pct": -4.0},
+                   {"book": "spot", "coin": "ETH", "side": "LONG", "hours_held": 1.0, "pnl_pct": 2.0}], pos
+    get, now_ms = _scanner_get(n_bars=210)
+    sn = s.snapshot(now_ms, get)
+    ctx = s.build_context(sn, market=m, macro={"hours_to_next_high_event": 2.5, "high_events_next_24h": 1},
+                          positions=pos)
+    t = s.render_table(ctx)
+    assert "MARKET: fear_greed=10, btc_dom_pct=57.8" in t and "dxy_change_pct=null" in t
+    assert "MACRO: hours_to_next_high_event=2.5, high_events_next_24h=1" in t
+    assert "book,coin,side,hours_held,pnl_pct\nfutures,SOL,SHORT,10.0,-4.0\nspot,ETH,LONG,1.0,2.0" in t
+    assert ctx["open_positions"] == pos and ctx["market"] == m, "the stored context is what was asked"
 
 
 def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures():
@@ -7316,7 +7395,7 @@ def test_scanner_reset_carries_old_positions_and_restarts_every_window():
     old, new = "2026-11-28T10:00:00+00:00", "2026-11-29T02:00:00+00:00"
     for bar in (old, new):
         con.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES (?,?,?)",
-                    (bar, bar, json.dumps({"bar_closed_utc": bar, "prompt": "v2"})))
+                    (bar, bar, json.dumps({"bar_closed_utc": bar, "prompt": "v3"})))
     con.execute("INSERT INTO scan_picks (cycle_id, coin, side, confidence) VALUES (1,'SOL','LONG',60),(2,'ETH','SHORT',60)")
     books = (("SOL", old, old, 40.0), ("ADA", old, None, None), ("ETH", new, new, 2.5), ("XRP", new, None, None))
     for coin, opened, closed, pnl in books:
@@ -7337,7 +7416,7 @@ def test_scanner_reset_carries_old_positions_and_restarts_every_window():
     only_old = root / "data" / "old" / "scanner.db"; only_old.parent.mkdir()
     c = connect(only_old)
     c.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES (?,?,?)",
-              (old, old, json.dumps({"bar_closed_utc": old, "prompt": "v2"})))
+              (old, old, json.dumps({"bar_closed_utc": old, "prompt": "v3"})))
     c.commit(); c.close()
     tp = {t["name"]: t for t in dsh.test_progress(only_old, datetime(2026, 11, 28, 18, tzinfo=UTC))}
     assert str(tp["Claude murni vs rata-rata 9 koin"]["eta"].date()) == "2027-02-27", \
@@ -7439,8 +7518,8 @@ def test_scanner_eval_excess_day_unit_verdict_and_leakage():
     db = os.path.join(tempfile.mkdtemp(), "s.db")
     con = connect(db)
     for i, (ctx, err) in enumerate(((None, None), ({"bar_closed_utc": "x"}, None),
-                                    ({"bar_closed_utc": "x", "prompt": "v2"}, None),
-                                    ({"bar_closed_utc": "x", "prompt": "v2"}, "APIError")), 1):
+                                    ({"bar_closed_utc": "x", "prompt": "v3"}, None),
+                                    ({"bar_closed_utc": "x", "prompt": "v3"}, "APIError")), 1):
         con.execute("INSERT INTO scan_cycles (timestamp, bar_close, error, context) VALUES (?,?,?,?)",
                     ("2026-11-18T10:06:00+00:00", f"2026-11-18T{i:02d}:00:00+00:00", err,
                      json.dumps(ctx) if ctx else None))
@@ -7548,7 +7627,7 @@ def test_scanner_diag_parts_on_synthetic_data_follow_the_prereg():
             "taker_ratio": 1.0}
     for k, (pick, high) in enumerate(plan):
         t = times[k]
-        ctx = {"bar_closed_utc": t.strftime("%Y-%m-%d %H:%M"), "prompt": "v2", "coins": {}}
+        ctx = {"bar_closed_utc": t.strftime("%Y-%m-%d %H:%M"), "prompt": "v3", "coins": {}}
         for c in coins:
             f = 0.05 if (c == pick and high) else (-0.05 if c == pick else 0.0)
             ctx["coins"][c] = {**base, "funding_pct": f,
@@ -7671,7 +7750,7 @@ def test_dashboard_reads_only_binds_locally_and_survives_a_broken_panel():
             c2.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES ('x', '2026-11-17T23:00:00+00:00', '{}')")
             for i, day in enumerate(days):
                 cid = c2.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES ('x', ?, ?)",
-                                 (f"{day}T0{i}:00:00+00:00", json.dumps({"prompt": "v2"}))).lastrowid
+                                 (f"{day}T0{i}:00:00+00:00", json.dumps({"prompt": "v3"}))).lastrowid
                 c2.execute("INSERT INTO scan_picks (cycle_id, coin, side) VALUES (?, 'SOL', 'LONG'), (?, 'ETH', 'NONE')", (cid, cid))
             c2.commit(); c2.close()
         tp = {t["name"]: t for t in dsh.test_progress(os.path.join(sd, "scanner.db"), now)}
@@ -8166,6 +8245,7 @@ if __name__ == "__main__":
     run("gemini adapter: thinking billed, 2027 price", test_llm_gemini_adapter_counts_thinking_as_output_and_prices_by_date)
     run("H-SC3 gemini arm: pure prompt, trial first", test_scanner_gemini_arm_asks_gemini_the_pure_prompt_and_trials_before_gemini_from)
     run("H-SC4 consensus: same bar/coin/side, verdict", test_scanner_eval_consensus_is_same_bar_coin_and_side_and_its_verdict_needs_both_criteria)
+    run("prompt v3: market, macro, open positions",  test_scanner_v3_market_macro_and_open_positions_reach_the_prompt)
     run("random arm: count-matched, seeded, no model", test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures)
     run("scanner digest: per arm, silent when quiet", _before_scanner_reset(test_scanner_digest_lists_opens_and_closes_per_arm_and_is_silent_when_quiet))
     run("H-SCD diag: parts, split, hash lock",      test_scanner_diag_parts_on_synthetic_data_follow_the_prereg)
