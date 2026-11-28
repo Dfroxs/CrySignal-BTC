@@ -4,6 +4,55 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — scanner: hybrid arm replaced by Gemini (H-SC3, H-SC4), trial first
+
+Owner: "ganti hybrid dengan gemini", to compare Claude with Gemini side by side.
+Pre-registered in `docs/superpowers/specs/2026-11-28-gemini-scanner-prereg.md` before any
+Gemini call.
+
+**Arms:**
+- **Hybrid stopped:** the Claude + engine arm (H-SC2) is never scored, on H-EA's prior.
+  `--hybrid` still runs it, and its database stays in the backups.
+- **Gemini arm:** `gemini-3.8-flash` with `thinking_level` low, through `google-genai`.
+  It gets the same snapshot, table and system prompt as Claude pure, plus its own books.
+  Overridable with `GEMINI_SCANNER_MODEL`.
+
+**Trial:**
+- While `GEMINI_FROM` is None, cycles go to `scanner_gemini_trial.db` and are never scored.
+- Health gates: errors ≤ 5%, latency median ≤ 30 s and max ≤ 120 s, cost ≤ $0.010 per call
+  at 2027 prices.
+- Without `GEMINI_API_KEY` the arm is skipped, so no error rows.
+
+**Tests:**
+- **H-SC3:** Gemini vs the closed-form baseline, under H-SC's statistic and criteria.
+- **H-SC4:** consensus (same bar, coin and side). PASS needs CI90 > 0 and a positive
+  paired difference against Claude alone. Minimum 60 days and 100 picks.
+- Both run on H-SC3's date (`scanner_eval --only hsc3|hsc4`, scoring day).
+
+**`agents/llm.py`:**
+- `gemini` provider. Thinking tokens are billed as output.
+- `price_of()` follows announced price changes: gemini-3.8-flash goes $0.75/$3.75 →
+  $1.50/$7.50 on 2027-01-01.
+
+**Swapped hybrid for Gemini:** alarm, ops report, dashboard (account, board, "Cara kerja"),
+scoring day, `scanner_diag`, `backup_db.sh` and `pull_backups.sh`. The trial database is
+watched and backed up too.
+
+**Docs:** CLAUDE.md's scanner section now also states WINDOW_FROM 2026-11-29, which PR #84
+had missed.
+
+**Test suite:**
+- 3 new tests: the adapter; the arm and its trial routing; the consensus scorer.
+- Hybrid-era tests updated.
+- 363/364 pass. The one failure is the pre-existing `resting orders` test.
+
+**Deploy:**
+- `pip install -r requirements.txt` (adds `google-genai==3.6.1`);
+- `GEMINI_API_KEY` in the VPS `.env`;
+- `spotsignal-dash` restart.
+
+---
+
 ## 2026-11-28 — AI cost cut: scanner to Sonnet 5.5 (windows restart 11-29), exit shadow to Haiku 4.5
 
 Owner, after the API usage limit stopped both Claude scanner arms from 14:00 to 16:00 UTC:

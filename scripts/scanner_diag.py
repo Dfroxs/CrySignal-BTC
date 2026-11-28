@@ -499,7 +499,8 @@ def sha256(path):
 
 
 def run(phase, arms, fetch=None, discovery_path=None, sha=None):
-    """arms = {"pure": db, "hybrid": db, "random": db}; pure is required and sets the window."""
+    """arms = {"pure": db, "gemini": db, "random": db}; pure is required and sets the window.
+    The other arms are reported only (2026-11-28: Gemini replaced the stopped hybrid arm)."""
     cyc_all, cyc, picks, model = window(arms["pure"])
     if cyc.empty:
         return {"error": "no scored cycles"}
@@ -538,7 +539,7 @@ def run(phase, arms, fetch=None, discovery_path=None, sha=None):
     bars5 = bars_by_coin(start, end, fetch, timeframe="5m", coins=coins)
     res["part_e"] = {"pure": part_e(pt, _perp_closes(arms["pure"]), bars5, _book(arms["pure"]))}
     res["part_f"] = part_f(ch, cyc_all, excluded, {"discovery": disc_days, "confirmation": conf_days})
-    for arm in ("hybrid", "random"):
+    for arm in ("gemini", "random"):
         db = arms.get(arm)
         if not db or not Path(db).exists():
             continue
@@ -595,7 +596,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--phase", choices=("discovery", "confirm"), required=True)
     ap.add_argument("--db", default="data/scanner.db")
-    ap.add_argument("--hybrid-db", default="data/scanner_hybrid.db")
+    ap.add_argument("--gemini-db", default="data/scanner_gemini.db")
     ap.add_argument("--random-db", default="data/scanner_random.db")
     ap.add_argument("--discovery", required=True, help="discovery file (written, or read to confirm)")
     ap.add_argument("--sha", help="confirm: the discovery file's SHA-256 as recorded at discovery")
@@ -606,7 +607,7 @@ def main(argv=None):
         print("discovery file already exists: discovery runs once")
         return 3
     sha = args.sha or (Path(args.sha_file).read_text().strip() if args.sha_file and Path(args.sha_file).exists() else None)
-    res = run(args.phase, {"pure": args.db, "hybrid": args.hybrid_db, "random": args.random_db},
+    res = run(args.phase, {"pure": args.db, "gemini": args.gemini_db, "random": args.random_db},
               discovery_path=args.discovery, sha=sha)
     print(_summary(res))
     if args.out:

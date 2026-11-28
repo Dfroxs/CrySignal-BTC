@@ -283,8 +283,9 @@ def collect_host_facts(root, now, run=_run):
             "backup_due": _backup_due(now)}
 
 
-SCANNER_ARMS = (("murni", "scanner.db"), ("hybrid", "scanner_hybrid.db"), ("acak", "scanner_random.db"))
-MAX_SCANNER_ERROR_SHARE = 0.20  # H-SC/H-SC2 turn INCONCLUSIVE above this share of errored cycles
+SCANNER_ARMS = (("murni", "scanner.db"), ("gemini", "scanner_gemini.db"),
+                ("gemini_uji", "scanner_gemini_trial.db"), ("acak", "scanner_random.db"))
+MAX_SCANNER_ERROR_SHARE = 0.20  # H-SC/H-SC3 turn INCONCLUSIVE above this share of errored cycles
 
 
 def collect_scanner_facts(root, now):
@@ -464,7 +465,8 @@ def _capped(lines, cap=MAX_POSITION_LINES):
 _OUT_WORD = {"WIN": "untung", "LOSS": "rugi", "MACRO_CLOSE": "tutup jelang berita", "FLIP": "berbalik",
              "TIME_EXIT": "batas waktu", "VOL_EXIT": "pasar liar", "FUNDING_EXIT": "funding mahal",
              "BREAKER_CLOSE": "pengaman"}
-_ARM_NAME = {"murni": "murni", "hybrid": "engine", "acak": "acak"}
+_ARM_NAME = {"murni": "Claude", "gemini": "Gemini", "gemini_uji": "Gem uji", "acak": "acak",
+             "hybrid": "engine"}
 
 
 def render(f, anoms, summary=None, source=None):

@@ -4,12 +4,14 @@ Providers, each through its own official SDK:
   anthropic   Claude via `anthropic` (beta messages, server-side refusal fallbacks on)
   deepseek    DeepSeek via `openai` pointed at https://api.deepseek.com, the client
               DeepSeek's own docs recommend
+  gemini      Gemini via Google's `google-genai` (generate_content, thinking_level low)
 
 Configuration is environment only (`.env` on the host, never committed):
   LLM_PROVIDER              default provider (anthropic)
-  ANTHROPIC_API_KEY / DEEPSEEK_API_KEY
+  ANTHROPIC_API_KEY / DEEPSEEK_API_KEY / GEMINI_API_KEY
   LLM_MODEL_ANTHROPIC       default claude-opus-5-5
   LLM_MODEL_DEEPSEEK        default deepseek-v4-pro
+  LLM_MODEL_GEMINI          default gemini-3.8-flash
 
 Every failure, including a model refusal, raises LLMError. Callers are expected to fall
 back to deterministic output: an agent must never be the reason a report is missing.
@@ -18,8 +20,10 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
-DEFAULT_MODELS = {"anthropic": "claude-opus-5-5", "deepseek": "deepseek-v4-pro"}
+DEFAULT_MODELS = {"anthropic": "claude-opus-5-5", "deepseek": "deepseek-v4-pro",
+                  "gemini": "gemini-3.8-flash"}
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 TIMEOUT_S = 620.0          # must outlast agents/shadow.TIMEOUT_S, so the shadow decides
 
@@ -33,12 +37,26 @@ PRICES_USD_PER_MTOK = {
     "claude-haiku-4-5-20251001": (1.00, 5.00),   # the snapshot id the API may report back
     "claude-sonnet-5-5": (2.00, 10.00),           # the Q&A bot's default (QA_LLM_MODEL)
     "deepseek-v4-pro": (1.32, 3.96),
+    # Google's pricing page, 2026-11-28; output includes thinking tokens. Doubles 2027-01-01.
+    "gemini-3.8-flash": (0.75, 3.75),
 }
+# Announced price changes: model -> ((first UTC day, (input, output)), ...), oldest first.
+PRICE_CHANGES = {"gemini-3.8-flash": (("2027-01-01", (1.50, 7.50)),)}
 
 
-def cost_usd(model, input_tokens, output_tokens):
-    """Estimated USD for one call, or None when the model has no price here."""
+def price_of(model, now=None):
+    """(input, output) USD per MTok on `now`'s UTC day, or None when unknown."""
     price = PRICES_USD_PER_MTOK.get(model) if model else None
+    day = (now or datetime.now(UTC)).strftime("%Y-%m-%d")
+    for first, p in PRICE_CHANGES.get(model, ()):
+        if day >= first:
+            price = p
+    return price
+
+
+def cost_usd(model, input_tokens, output_tokens, now=None):
+    """Estimated USD for one call, or None when the model has no price here."""
+    price = price_of(model, now)
     if price is None:
         return None
     return ((input_tokens or 0) * price[0] + (output_tokens or 0) * price[1]) / 1_000_000
@@ -115,7 +133,40 @@ def _ask_deepseek(prompt, system, model, max_tokens, client):
                     getattr(u, "completion_tokens", 0))
 
 
-_ADAPTERS = {"anthropic": _ask_anthropic, "deepseek": _ask_deepseek}
+def _ask_gemini(prompt, system, model, max_tokens, client):
+    if client is None:
+        key = os.getenv("GEMINI_API_KEY")
+        if not key:
+            raise LLMError("GEMINI_API_KEY is not set")
+        from google import genai
+        client = genai.Client(api_key=key,
+                              http_options={"timeout": int(TIMEOUT_S * 1000)})
+    from google.genai import types
+    # `low` is the lowest thinking level gemini-3.8-flash accepts (it rejects `minimal`).
+    config = types.GenerateContentConfig(
+        system_instruction=system or None, max_output_tokens=max_tokens,
+        thinking_config=types.ThinkingConfig(thinking_level=GEMINI_THINKING))
+    try:
+        resp = client.models.generate_content(model=model, contents=prompt, config=config)
+    except Exception as exc:
+        raise LLMError(f"gemini: {exc}") from exc
+    text = (getattr(resp, "text", None) or "").strip()
+    if not text:
+        cand = (getattr(resp, "candidates", None) or [None])[0]
+        reason = str(getattr(cand, "finish_reason", "") or "")
+        if "MAX_TOKENS" in reason:
+            raise LLMError(f"gemini: hit max_tokens ({max_tokens}) while thinking, no answer")
+        raise LLMError(f"gemini: empty reply ({reason or 'no candidate'})")
+    u = getattr(resp, "usage_metadata", None)
+    out = (getattr(u, "candidates_token_count", 0) or 0) + (getattr(u, "thoughts_token_count", 0) or 0)
+    # The requested id, not resp.model_version: a versioned name ("...-001") has no price row.
+    return LLMReply(text, "gemini", model,
+                    getattr(u, "prompt_token_count", 0) or 0, out)
+
+
+GEMINI_THINKING = os.getenv("GEMINI_THINKING_LEVEL", "low")
+
+_ADAPTERS = {"anthropic": _ask_anthropic, "deepseek": _ask_deepseek, "gemini": _ask_gemini}
 
 
 def ask(prompt, system=None, provider=None, model=None, max_tokens=4000, client=None):
