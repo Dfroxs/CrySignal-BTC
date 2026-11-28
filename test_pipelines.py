@@ -7128,6 +7128,44 @@ def test_exit_rules_mechanics_and_verdicts_follow_the_hex_prereg():
     assert x.confirmation(conf, "E4")["verdict"] == "FAIL", "5 of 9 positive coins is not enough"
 
 
+def test_macro_cross_asset_timing_dates_and_verdicts_follow_the_hmk_prereg():
+    """H-MK (prereg 2026-11-28-macro-cross-asset): a print on trading day D (dated in the
+    exchange's zone) meets BTC from D+1's open; Holm over the four features; WRONG-WAY needs
+    the confirmation CI on the opposite side."""
+    import numpy as np
+    import pandas as pd
+    import scripts.macro_cross_asset_ic as m
+    from datetime import date
+    # GC=F's session opens 18:00 New York the evening before: 2024-03-04 22:00 UTC is 03-04 in
+    # New York, but the bar belongs to that session's date as Yahoo stamps it (exchange zone).
+    ts_ny_evening = int(pd.Timestamp("2024-03-04 23:00", tz="UTC").timestamp())
+    fake = lambda url, params: {"chart": {"result": [{"meta": {"exchangeTimezoneName": "America/New_York"},
+                                "timestamp": [ts_ny_evening], "indicators": {"quote": [{"close": [2100.0]}]}}]}}
+    assert list(m.fetch_yahoo("GC=F", get=fake).index) == [date(2024, 3, 4)], "dated in New York, not UTC"
+    s = pd.Series({date(2024, 1, 1): 100.0, date(2024, 1, 2): 101.0, date(2024, 1, 5): 99.99})
+    btc = pd.DataFrame({"open": [10, 20, 30, 40, 50, 60, 70, 80.0], "close": [11, 22, 33, 44, 55, 66, 77, 88.0]},
+                       index=[date(2024, 1, d) for d in range(1, 9)])
+    f = m.frame(s, btc)
+    assert list(f.index) == [date(2024, 1, 2), date(2024, 1, 5)]
+    r = f.loc[date(2024, 1, 2)]
+    assert abs(r.x - 1.0) < 1e-9 and abs(r.r24 - 10.0) < 1e-9 and abs(r.r72 - (55 / 30 - 1) * 100) < 1e-9, \
+        "the 01-02 print meets BTC from 01-03's open: 24h to its close, 72h to 01-05's close"
+    assert abs(f.loc[date(2024, 1, 5)].x - (99.99 / 101 - 1) * 100) < 1e-9, "a change spans the gap since the last print"
+    assert len(m.frame(s, btc.iloc[:7])) == 1, "a print whose 72h return is incomplete is dropped"
+    x = np.arange(200.0); y = x + np.random.default_rng(0).normal(0, 5, 200)
+    ic, ci, p = m.boot(x, y, +1)
+    assert ic > 0.9 and ci[0] > 0.8 and p == 0.0
+    assert m.boot(x, y, -1)[2] == 1.0, "every bootstrap IC is on the wrong side for an expected negative"
+    st = {"dxy_chg": {"sign": -1, "disc_ic": -0.05, "conf_ic": -0.06, "conf_ci": (-0.10, -0.02), "conf_p": 0.004},
+          "spx_chg": {"sign": +1, "disc_ic": 0.04, "conf_ic": 0.05, "conf_ci": (0.00, 0.09), "conf_p": 0.030},
+          "gold_chg": {"sign": -1, "disc_ic": -0.02, "conf_ic": 0.08, "conf_ci": (0.03, 0.12), "conf_p": 0.999},
+          "vix_chg": {"sign": +1, "disc_ic": 0.01, "conf_ic": -0.01, "conf_ci": (-0.05, 0.03), "conf_p": 0.700}}
+    v = m.verdicts(st)
+    assert v == {"dxy_chg": "PASS", "spx_chg": "INCONCLUSIVE", "gold_chg": "WRONG-WAY", "vix_chg": "FAIL"}, \
+        f"{v}: 0.030 > 0.05/3 stops Holm after DXY"
+    assert m.FEATURES["dxy_chg"][1] == -1 and m.FEATURES["spx_chg"][1] == 1 and m.EVENTS["spx_chg"][1] == 0.5
+
+
 def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures():
     import json
     import os
@@ -8332,6 +8370,7 @@ if __name__ == "__main__":
     run("H-MA four arms: one prompt, trial first",  test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from)
     run("H-MA scorer: bootstrap p, Holm, eligibility", test_multiarm_holm_and_bootstrap_p_follow_the_prereg)
     run("H-EX exit rules: mechanics and verdicts",   test_exit_rules_mechanics_and_verdicts_follow_the_hex_prereg)
+    run("H-MK macro: timing, exchange dates, Holm",  test_macro_cross_asset_timing_dates_and_verdicts_follow_the_hmk_prereg)
     run("H-SC4 consensus: same bar/coin/side, verdict", test_scanner_eval_consensus_is_same_bar_coin_and_side_and_its_verdict_needs_both_criteria)
     run("prompt v3: market, macro, open positions",  test_scanner_v3_market_macro_and_open_positions_reach_the_prompt)
     run("random arm: count-matched, seeded, no model", test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures)
