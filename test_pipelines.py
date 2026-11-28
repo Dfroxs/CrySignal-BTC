@@ -7166,6 +7166,46 @@ def test_macro_cross_asset_timing_dates_and_verdicts_follow_the_hmk_prereg():
     assert m.FEATURES["dxy_chg"][1] == -1 and m.FEATURES["spx_chg"][1] == 1 and m.EVENTS["spx_chg"][1] == 0.5
 
 
+def test_hf4_replication_window_and_verdict_follow_the_prereg():
+    """H-F4 (prereg 2026-11-28-hf4-replication): H-F's own frame on the new window, warm-up
+    from 08-23 feeding only the z-score, a pooled IC with one shared block draw, and PASS
+    needing CI below 0 with 4 of 6 symbols negative."""
+    import os, tempfile
+    import numpy as np
+    import pandas as pd
+    import scripts.hf4_replication as r
+    import scripts.fetch_futures_history as ff
+    assert ff.START.year == 2020 and ff.END.month == 8, "the fetcher's defaults stay H-F's window"
+    idx = pd.date_range(r.LOAD_FROM, r.LOAD_TO, freq="h")
+    ms = ((idx - pd.Timestamp("1970-01-01")) // pd.Timedelta(milliseconds=1)).to_numpy()
+    rng = np.random.default_rng(3)
+    d = tempfile.mkdtemp()
+    for sym in ("AAAUSDT", "BBBUSDT"):
+        px = 100 * np.exp(np.cumsum(rng.normal(0, 0.003, len(idx))))
+        basis = np.empty(len(idx))
+        basis[:] = 0.0
+        basis[:-24] = -(np.log(px[24:] / px[:-24])) * 10          # high basis before a fall
+        mark = px * (1 + basis / 100)
+        os.makedirs(os.path.join(d, sym))
+        pd.DataFrame({"open_time": ms, "open": mark, "high": mark, "low": mark, "close": mark}).to_csv(os.path.join(d, sym, "mark_1h.csv"), index=False)
+        pd.DataFrame({"open_time": ms, "open": px, "high": px, "low": px, "close": px}).to_csv(os.path.join(d, sym, "index_1h.csv"), index=False)
+        pd.DataFrame({"open_time": ms, "open": px, "high": px, "low": px, "close": px, "volume": 10.0,
+                      "close_time": ms, "quote_volume": 1.0, "trades": 1, "taker_buy_volume": 5.0}).to_csv(os.path.join(d, sym, "perp_1h.csv"), index=False)
+        pd.DataFrame({"funding_time": ms[::8], "funding_rate": 0.0001}).to_csv(os.path.join(d, sym, "funding.csv"), index=False)
+    frames = {}
+    for sym in ("AAAUSDT", "BBBUSDT"):
+        f, health = r.load_symbol(os.path.join(d, sym))
+        assert f.index.min() == r.WIN_FROM and f.index.max() == r.WIN_TO, "warm-up rows never scored"
+        assert f["z_basis_pct"].iloc[0] == f["z_basis_pct"].iloc[0], "the first window hour has a z-score"
+        frames[sym] = f
+    ic, per, ci = r.pooled(frames, "basis_pct", n_boot=200)
+    assert ic < -0.3 and ci[1] < 0 and all(v < 0 for v in per.values())
+    assert r.verdict(-0.05, {s: -0.05 for s in "abcdef"}, (-0.09, -0.01)) == "PASS"
+    assert r.verdict(-0.05, {s: (-0.05 if i < 3 else 0.01) for i, s in enumerate("abcdef")}, (-0.09, -0.01)) == "INCONCLUSIVE"
+    assert r.verdict(-0.05, {s: -0.05 for s in "abcdef"}, (-0.12, 0.02)) == "INCONCLUSIVE"
+    assert r.verdict(0.01, {s: 0.01 for s in "abcdef"}, (-0.05, 0.07)) == "FAIL"
+
+
 def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures():
     import json
     import os
@@ -8371,6 +8411,7 @@ if __name__ == "__main__":
     run("H-MA scorer: bootstrap p, Holm, eligibility", test_multiarm_holm_and_bootstrap_p_follow_the_prereg)
     run("H-EX exit rules: mechanics and verdicts",   test_exit_rules_mechanics_and_verdicts_follow_the_hex_prereg)
     run("H-MK macro: timing, exchange dates, Holm",  test_macro_cross_asset_timing_dates_and_verdicts_follow_the_hmk_prereg)
+    run("H-F4 replication: window, pooled IC, verdict", test_hf4_replication_window_and_verdict_follow_the_prereg)
     run("H-SC4 consensus: same bar/coin/side, verdict", test_scanner_eval_consensus_is_same_bar_coin_and_side_and_its_verdict_needs_both_criteria)
     run("prompt v3: market, macro, open positions",  test_scanner_v3_market_macro_and_open_positions_reach_the_prompt)
     run("random arm: count-matched, seeded, no model", test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures)
