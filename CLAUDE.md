@@ -38,6 +38,9 @@ nothing; missing data costs the run.
   - **Closed 2026-11-28:** exit rules alone (H-EX) failed. On random entries in both
     directions over the 9 scanner coins, no stop/target/trailing rule reached 12 of 18
     positive cells. The trailing rules' gains were the market's direction.
+  - **Closed 2026-11-28:** cross-asset inputs (H-MK).
+    - The S&P 500 condition is **WRONG-WAY**: a falling S&P comes before a better BTC day.
+    - DXY, gold and VIX are INCONCLUSIVE.
 
 So the route to profit is probably **not** retuning existing weights, thresholds or
 gates. That has been tried, and it produced the noise-fitted values above.
