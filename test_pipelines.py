@@ -5482,7 +5482,8 @@ def test_alarm_watches_scanner_arms_backups_and_the_derivs_archive():
         con.commit(); con.close()
     iso = lambda m: (now - timedelta(minutes=m)).isoformat()
     arm("scanner.db", [(iso(65), None), (iso(5), None)])
-    arm("scanner_gemini.db", [(iso(125), "x"), (iso(65), "x"), (iso(5), "APIError")])
+    arm("scanner_gemini.db", [(iso(30 * 60), None), (iso(125), "x"), (iso(65), "x"), (iso(5), "APIError")])
+    arm("scanner_claude_high.db", [(iso(65), None), (iso(5), None)])     # 1 hour old: no backup due yet
     f = collect_scanner_facts(d, now)
     assert f["claude_low"] == {"missing": False, "age_min": 5.0, "failing": False, "db_error": None}, f
     assert f["gemini_low"]["failing"] and f["acak"] == {"missing": True} and "gemini_low_uji" not in f, f
@@ -5519,7 +5520,8 @@ def test_alarm_watches_scanner_arms_backups_and_the_derivs_archive():
     for k in ("offsite_age_h", "news_age_h", "report_age_h", "scoring_age_h", "macro_age_h"):
         f.pop(k)
     assert f["backup_age_h"] == {"db": 13.0, "scanner": 61.0, "scanner_gemini": None}, \
-        "newest copy per prefix; scanner- never reads scanner_gemini-; no source db, no check"
+        "newest copy per prefix; scanner- never reads scanner_gemini-; no source db, no check; " \
+        "an arm younger than one backup cycle (claude_high) is not checked yet"
     assert f["derivs_age_h"] == 30.0
     c = conditions(dict(_alarm_clean(), **f))
     assert set(c) == {"backup:scanner", "backup:scanner_gemini", "derivs"}, set(c)
@@ -6949,6 +6951,9 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
     s.snapshot = lambda *a, **k: snap
     s.send_digest = lambda *a, **k: False
     s.add_engine_scores = lambda sn, *a, **k: sn          # no network in a test
+    import dotenv
+    real_load = dotenv.load_dotenv
+    dotenv.load_dotenv = lambda *a, **k: False            # a local .env must not supply a key
     saved_key = os.environ.pop("GEMINI_API_KEY", None)
     try:
         s.main(["--data", d])
@@ -6963,6 +6968,7 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
         assert [c[0] for c in calls] == ["claude_low", "claude_high", "hybrid", "random"], calls
     finally:
         s.run_once, s.snapshot, s.send_digest, s.add_engine_scores = real_run, real_snap, real_digest, real_eng
+        dotenv.load_dotenv = real_load
         os.environ.pop("GEMINI_API_KEY", None)
         if saved_key is not None:
             os.environ["GEMINI_API_KEY"] = saved_key
@@ -7206,6 +7212,33 @@ def test_hf4_replication_window_and_verdict_follow_the_prereg():
     assert r.verdict(0.01, {s: 0.01 for s in "abcdef"}, (-0.05, 0.07)) == "FAIL"
 
 
+def test_dashboard_shows_the_trial_databases_while_arms_from_is_unset():
+    """2026-11-28: during the multi-arm trial the dashboard reads the trial twins (what the cron
+    writes now), says so, and labels every AI account by its own method, not "Claude + engine"."""
+    import json, os, tempfile
+    from datetime import UTC, datetime
+    from agents import dashboard as dsh
+    from agents import scanner as sc
+    d = tempfile.mkdtemp()
+    con = sc.connect(os.path.join(d, "scanner_trial.db"))
+    con.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES (?,?,?)",
+                ("2026-11-28T21:05:12+00:00", "2026-11-28T21:00:00+00:00",
+                 json.dumps({"prompt": "v3", "bar_closed_utc": "2026-11-28 21:00", "coins": {}})))
+    con.commit(); con.close()
+    sc.connect(os.path.join(d, "scanner.db")).close()                 # the scored one, empty
+    h, saved, path = _temp_history_db()
+    try:
+        assert sc.ARMS_FROM is None
+        f = dsh.collect(dsh.ROOT, path, os.path.join(d, "scanner.db"), datetime(2026, 11, 28, 21, 10, tzinfo=UTC),
+                        lambda cmd: "active")
+    finally:
+        _restore_history_db(h, saved, path)
+    assert f["scanner_trial"] and (f["scanner"] or {}).get("last"), "the trial twin is read, not the empty scored db"
+    board = dsh._board(f)
+    assert "uji coba, tidak dinilai" in board and "Claude + skor engine" not in board
+    assert "Claude Opus 5.5 memilih koin, berpikir dalam" in board and "Gemini 3.8 Flash memilih koin, berpikir singkat" in board
+
+
 def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures():
     import json
     import os
@@ -7428,7 +7461,7 @@ def test_dashboard_method_tabs_open_with_how_it_works_and_summary_links():
     from config import RISK_CONFIG
     assert (f'{RISK_CONFIG["max_position_hours"]} jam (futures) atau {RISK_CONFIG["max_position_hours_spot"]} '
             f'jam (spot)') in pane(page, "btc"), "the time caps come from config, as the cards use"
-    assert "Cara kerja Scanner Claude" in pane(page, "koin") and "lebih baik dari undian" in pane(page, "koin")
+    assert "Cara kerja Scanner AI" in pane(page, "koin") and "lebih baik dari undian" in pane(page, "koin")
     summary = pane(page, "ringkasan")
     assert 'data-tab="btc"' in summary and "TP1 tercapai" in summary, "the summary links each position to its tab"
     assert "+6,25%" in summary, "after TP1 the summary line shows the closed half too, not only the open one"
@@ -8409,6 +8442,7 @@ if __name__ == "__main__":
     run("gemini adapter: thinking billed, 2027 price", test_llm_gemini_adapter_counts_thinking_as_output_and_prices_by_date)
     run("H-MA four arms: one prompt, trial first",  test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from)
     run("H-MA scorer: bootstrap p, Holm, eligibility", test_multiarm_holm_and_bootstrap_p_follow_the_prereg)
+    run("dashboard: trial databases while in trial", test_dashboard_shows_the_trial_databases_while_arms_from_is_unset)
     run("H-EX exit rules: mechanics and verdicts",   test_exit_rules_mechanics_and_verdicts_follow_the_hex_prereg)
     run("H-MK macro: timing, exchange dates, Holm",  test_macro_cross_asset_timing_dates_and_verdicts_follow_the_hmk_prereg)
     run("H-F4 replication: window, pooled IC, verdict", test_hf4_replication_window_and_verdict_follow_the_prereg)
