@@ -39,7 +39,7 @@ FIELDS = ["funding_rate", "ls_ratio", "oi_change", "basis_pct", "taker_ratio", "
           "dxy_change", "sp500_change", "vix_change", "gold_change", "btc_dom", "stablecoin_b"]
 # What a fetch failure leaves behind — not a reading (as history.get_market_history).
 PLACEHOLDERS = {"funding_rate": (0.0,), "ls_ratio": (1.0, 0.0), "basis_pct": (0.0,)}
-BOOKS = ("base", "rel_engine_dir", "rel_ic_dir")
+BOOKS = ("base", "rel_engine_dir", "rel_ic_dir", "run5_sp500", "sp500_flip", "no_dxy_gold")   # + run 6 (H-R6)
 
 
 def norm_ts(ts):

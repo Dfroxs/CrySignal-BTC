@@ -948,7 +948,7 @@ def get_daily_pnl(mode=None):
     return sum(r["pnl_pct"] for r in rows) if rows else 0.0
 
 
-def get_drawdown(mode=None):
+def get_drawdown(mode=None, since=None):
     """Return (current_drawdown_pct, max_drawdown_pct) from the closed-trade
     equity curve.
 
@@ -957,9 +957,15 @@ def get_drawdown(mode=None):
     its cumulative return is still +12%, so a breaker reading `max(0, -total)`
     saw 0 and never fired. Peak starts at 0, so an account that has only ever
     lost still reports its full loss, exactly as before.
+
+    `since` (run 6, 2026-11-28): only positions OPENED at or after it count, so a new run's
+    breaker is not tripped by an earlier run's losses. None keeps the all-time curve.
     """
     c = _conn()
     mf, mp = ("AND mode = ?", [mode]) if mode else ("", [])
+    if since:
+        mf += " AND substr(replace(opened_at, 'T', ' '), 1, 19) >= substr(replace(?, 'T', ' '), 1, 19)"
+        mp = mp + [since]
     rows = c.execute(
         f"SELECT pnl_pct FROM paper_positions WHERE pnl_pct IS NOT NULL {mf} "
         f"ORDER BY COALESCE(closed_at, ''), id",

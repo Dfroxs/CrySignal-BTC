@@ -115,13 +115,21 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
   error. Lihat `futures_blind_24h` di FAKTA.
 
 ## Run sekarang dan reset 2026-11-20
-- Run sekarang adalah **run 5** (lihat `run_start` di FAKTA). Tiap run, akun demo di
+- **Run 6** (mulai saat restart bot berikutnya setelah 2026-11-28; tanggal pastinya ada di `run_start` FAKTA):
+  - kondisi S&P 500 dimatikan, karena tes H-MK menemukan arahnya terbalik: S&P turun justru
+    diikuti BTC yang lebih baik;
+  - bonus SELL saat Fear & Greed ≥ 80 dihapus, karena greed justru diikuti return lebih baik;
+  - circuit breaker sekarang menghitung kerugian run ini saja, tidak termasuk run sebelumnya;
+  - batas skor futures 23.25 (threshold dasar 4.56), spot 21.25 (4.06);
+  - tiga varian dicatat tiap jam tanpa diperdagangkan: S&P dipakai lagi seperti run 5, S&P
+    dibalik, dan tanpa DXY/emas. Dinilai 60 hari setelah run 6 mulai (H-R6).
+- Sebelum run 6 berjalan **run 5** (mulai 2026-11-20). Tiap run, akun demo di
   dashboard mulai lagi dari $1.000 dan hanya menghitung posisi yang DIBUKA di run itu.
 - Posisi yang dibuka sebelum reset disebut **bawaan**: tetap berjalan sampai kena stop,
   target atau batas waktu, tetapi tidak masuk saldo run sekarang; hasilnya masuk run
   tempat ia dibuka. Contoh: posisi #20 (futures SELL, dibuka 19 Nov) milik run 4.
-- Circuit breaker (batas drawdown) dan baris performa di Telegram/terminal masih menghitung
-  SEMUA run sejak run 1, belum per run.
+- Circuit breaker (batas drawdown) menghitung run yang sedang berjalan saja sejak run 6.
+  Baris performa di Telegram/terminal masih menghitung SEMUA run sejak run 1.
 - Scanner juga di-reset: buku-bukunya (futures dan spot per akun) mulai $1.000, dan test
   scanner (H-SC, H-SCD) dihitung dari 2026-11-29 00:00 UTC. Posisi scanner dari sebelum itu
   juga "bawaan".

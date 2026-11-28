@@ -36,7 +36,12 @@ VARIANTS = {
     "rel_engine_dir": {"dirs": {"funding": -1, "ls": -1, "basis": +1}},
     # Relative bands, direction from the sign of the 40-day live IC: all momentum.
     "rel_ic_dir": {"dirs": {"funding": +1, "ls": +1, "basis": +1}},
+    # Run 6 (prereg 2026-11-28-run6-engine, Part B). The base has S&P off (A1).
+    "run5_sp500": {"enable": ("sp500",)},                       # H-R6-N: S&P back as run 5 read it
+    "sp500_flip": {"enable": ("sp500",), "flip": ("sp500",)},   # H-R6-S: S&P read the other way
+    "no_dxy_gold": {"neutral": ("dxy", "gold")},                # H-R6-DG: DXY and gold out (VIX stays)
 }
+_FLIP = {"BULLISH": "BEARISH", "BEARISH": "BULLISH"}
 
 # What a fetch failure leaves behind. A z-score of a placeholder is not a reading.
 _PLACEHOLDER = {"funding": 0.0, "ls": 1.0, "basis": 0.0}
@@ -87,6 +92,25 @@ def apply_variant(market_structure, history, spec):
     return ms
 
 
+def rewrite_variant(market_structure, spec):
+    """A deep copy of `market_structure` with the run-6 rewrites: `flip` inverts a field's bias,
+    `neutral` sets DXY's bias NEUTRAL and gold's change to 0 (what gold_vix reads)."""
+    if not market_structure:
+        return market_structure
+    ms = copy.deepcopy(market_structure)
+    for field in spec.get("flip", ()):
+        part = ms.get(field) or {}
+        if part.get("bias") in _FLIP:
+            part["bias"] = _FLIP[part["bias"]]
+    for field in spec.get("neutral", ()):
+        part = ms.setdefault(field, {})
+        if field == "gold":
+            part["change_pct"] = 0.0
+        else:
+            part["bias"] = "NEUTRAL"
+    return ms
+
+
 def compact(signal):
     """The fields a replay needs to gate and simulate a signal, JSON-safe."""
     out = {k: _plain(signal.get(k)) for k in _KEEP if k in signal}
@@ -110,14 +134,19 @@ def score_variants(df, htf, market_structure, sr, mode, threshold, news_data, hi
     the macro gate and Fear & Greed treat every variant identically. A variant that
     raises is logged and skipped: nothing here may cost the real cycle.
     """
+    from config import DISABLED_CONDITIONS
     from signals.engine import generate_signals, integrate_news_with_signal
     out = {}
     if base is not None:
         out["base"] = compact(base)
     for name, spec in VARIANTS.items():
         try:
-            ms = apply_variant(market_structure, history, spec)
-            sig = generate_signals(df, htf, ms, sr, mode=mode, threshold_override=threshold)
+            if "dirs" in spec:
+                ms = apply_variant(market_structure, history, spec)
+            else:
+                ms = rewrite_variant(market_structure, spec)
+            off = (set(DISABLED_CONDITIONS) - set(spec["enable"])) if spec.get("enable") else None
+            sig = generate_signals(df, htf, ms, sr, mode=mode, threshold_override=threshold, disabled=off)
             if news_data:
                 sig = integrate_news_with_signal(sig, news_data, htf)
             out[name] = compact(sig)

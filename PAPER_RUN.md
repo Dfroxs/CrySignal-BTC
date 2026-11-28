@@ -2,6 +2,33 @@
 
 **Rewritten 2026-10-09, when run 3 started. Read this first when you come back.**
 
+**Run 6, how to start it** (owner: now; prereg `2026-11-28-run6-engine-prereg.md` +
+addendum b).
+
+Order matters. Every step is on the VPS in `~/playground/CrySignal-BTC`.
+
+1. **Archive run 5:**
+   - `cp data/paper_run_manifest.json data/paper_run_manifest.run5.json`
+   - `sqlite3 data/signal_history.db ".backup 'data/backups/FINAL-run5-<YYYYMMDD-HHMM>-signal_history.db'"`
+   - check it with `PRAGMA integrity_check`.
+2. **Pull:** `git pull` to the merged run-6 PR.
+3. **New manifest:** `./venv/bin/python scripts/start_paper_run.py --force`, then confirm its
+   thresholds (futures 4.56, spot 4.06).
+4. **Restart the bot:** `pkill -f '[r]un_bot.py'` (the trap: an unbracketed pattern kills the
+   ssh session). systemd respawns it. Record the new pid and active time.
+5. **Restart** `spotsignal-dash` and `spotsignal-qa`.
+6. **Right after,** in one commit on `develop`:
+   - set the H-VG and H-VR/H-BS window starts to the manifest's `started_at`;
+   - move `FIXED_TESTS` with them;
+   - log the restart here (pid, commit, carried positions).
+7. **Check the first run-6 futures cycle:**
+   - `cycle_log.variants` holds all 5 variants plus base;
+   - `disabled_contributions` holds `sp500`;
+   - no breaker block.
+
+**Expected noise:** the next daily report may flag "variants rusak" once, because run-5 rows
+in its 24h lack the three new variants.
+
 **2026-11-28: run-6 engine plan pre-registered** (`2026-11-28-run6-engine-prereg.md`).
 - **The plan:** S&P disabled with its own checkpoint, the greed SELL bonus removed, and three
   live variants (S&P back, S&P flipped, DXY and gold off).
