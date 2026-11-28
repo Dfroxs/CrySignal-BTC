@@ -122,9 +122,16 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
   tempat ia dibuka. Contoh: posisi #20 (futures SELL, dibuka 19 Nov) milik run 4.
 - Circuit breaker (batas drawdown) dan baris performa di Telegram/terminal masih menghitung
   SEMUA run sejak run 1, belum per run.
-- Scanner juga di-reset: keenam buku (Claude murni, Claude + engine, acak; futures dan
-  spot) mulai $1.000, dan test scanner (H-SC, H-SC2, H-SCD) dihitung dari 2026-11-29
-  00:00 UTC. Posisi scanner dari sebelum itu juga "bawaan".
+- Scanner juga di-reset: buku-bukunya (futures dan spot per akun) mulai $1.000, dan test
+  scanner (H-SC, H-SCD) dihitung dari 2026-11-29 00:00 UTC. Posisi scanner dari sebelum itu
+  juga "bawaan".
+- 2026-11-28: akun "Claude + engine" (H-SC2) DIHENTIKAN dan tidak akan dinilai, karena
+  aturan engine sudah terbukti gagal di altcoin (H-EA). Gantinya **Gemini murni**
+  (`gemini-3.8-flash`, Google): prompt dan koinnya sama persis dengan Claude murni. Diuji
+  H-SC3 (Gemini vs acak) dan H-SC4 (apakah pilihan yang disepakati Claude dan Gemini lebih
+  baik). Gemini mulai dengan uji coba kesehatan (kecepatan, error, biaya) yang tidak
+  dinilai; jendela 90 harinya baru mulai setelah uji coba lolos. Laporan 1 bulan hanya
+  gambaran, bukan dasar keputusan.
 - 2026-11-28 (hemat biaya): scanner pindah dari Claude Opus 5.5 ke **Sonnet 5.5**. Model baru
   = test baru, jadi jendela dan keenam buku mulai lagi 2026-11-29 00:00 UTC. Data Opus
   21–28 Nov disimpan tapi tidak dinilai. Opini exit Claude pindah ke Haiku 4.5 (berlaku
@@ -142,7 +149,7 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
   juga diuji 2026-11-20 dan GAGAL (4 dari 10 sel), jadi S/R sebagai poin skor ditutup. S/R tetap
   dipakai bot di tempat lain: batas TP di resistance/support, gerbang `sr_first` dan gerbang
   pyramid.
-- Tanggal penilaian tiap test (H-VG, H-VR/H-BS, H-DR, H-SC, H-SC2) bisa bergeser bila bot
+- Tanggal penilaian tiap test (H-VG, H-VR/H-BS, H-DR, H-SC, H-SC3, H-SC4) bisa bergeser bila bot
   di-restart dengan aturan baru. Jangan menyebut tanggal dari ingatan: arahkan ke papan
   "Kapan hasilnya bisa dipercaya?" di dashboard.
 

@@ -4508,26 +4508,28 @@ def test_scoring_day_runs_each_test_once_when_due_and_never_early():
     from agents import scoring_day as sd
     root = tempfile.mkdtemp()
     state = os.path.join(root, "state.json")
-    facts = {"pure_days": 90, "pure_picks": 310, "paired_days": 59, "flip_events": 3,
+    facts = {"pure_days": 90, "pure_picks": 310, "gemini_days": 89, "gemini_picks": 400, "flip_events": 3,
              "run_start": "2026-11-17T18:44:50+00:00"}
     ran, sent = [], []
     run = lambda cmd, cwd: (ran.append(cmd) or 0, "H-SC verdict <PASS> & more")
     send = lambda t: sent.append(t) or True
     jan = datetime(2027, 1, 10, tzinfo=UTC)
     assert sd.run_due(jan, facts, state, root, run=run, send=send) == ["H-SC", "H-SCD-1"], \
-        "only H-SC is due (59 paired days, dates not reached, 3 flips), then H-SCD's discovery"
+        "only H-SC is due (89 Gemini days, dates not reached, 3 flips), then H-SCD's discovery"
     assert "--only" in ran[0] and "hsc" in ran[0] and "&lt;PASS&gt; &amp;" in sent[0]
     assert "discovery" in ran[1] and "scripts/scanner_diag.py" in ran[1]
     assert sd.run_due(jan, facts, state, root, run=run, send=send) == [], "scored once, never again"
     assert os.listdir(os.path.join(root, "data", "scoring")), "full output kept"
     late = datetime(2027, 2, 19, tzinfo=UTC)          # after every dated test, H-VG's 02-18 included
     fail = lambda cmd, cwd: (1, "Traceback: boom")
-    assert sd.run_due(late, dict(facts, paired_days=60), state, root, run=fail, send=send) == []
+    assert sd.run_due(late, dict(facts, gemini_days=90), state, root, run=fail, send=send) == []
     assert "gagal" in sent[-1] and set(json.load(open(state))) == {"H-SC", "H-SCD-1"}, \
         "a failed run is not marked scored"
-    done = sd.run_due(late, dict(facts, paired_days=60, flip_events=20), state, root, run=run, send=send)
-    assert set(done) == {"H-SC2", "H-VR/H-BS", "H-DR", "H-VG", "H-FLP-C"}, \
+    done = sd.run_due(late, dict(facts, gemini_days=90, flip_events=20), state, root, run=run, send=send)
+    assert set(done) == {"H-SC3", "H-SC4", "H-VR/H-BS", "H-DR", "H-VG", "H-FLP-C"}, \
         f"{done}: H-SCD-2 waits 20 h after discovery"
+    assert done.index("H-SC4") == done.index("H-SC3") + 1, "H-SC4 runs right after H-SC3, on its date"
+    assert "data/scanner_gemini.db" in [c for c in ran if "hsc3" in c][0]
     assert sd.run_due(late, dict(facts, hscd_disc_age_h=19.5), state, root, run=run, send=send) == []
     assert sd.run_due(late, dict(facts, hscd_disc_age_h=20.5), state, root, run=run, send=send) == ["H-SCD-2"]
     assert "--sha-file" in ran[-1] and "confirm" in ran[-1]
@@ -4554,7 +4556,7 @@ def test_scoring_day_runs_each_test_once_when_due_and_never_early():
         shutil.copy(path, os.path.join(d, "data", "signal_history.db"))
         json.dump({"started_at": "2026-11-17T18:44:50+00:00"}, open(os.path.join(d, "data", "paper_run_manifest.json"), "w"))
         f = sd.collect_facts(d)
-        assert f["flip_events"] == 1 and f["paired_days"] == 0 and f["run_start"].startswith("2026-11-17")
+        assert f["flip_events"] == 1 and f["gemini_days"] == 0 and f["run_start"].startswith("2026-11-17")
     finally:
         _restore_history_db(h, saved, path)
 
@@ -5320,7 +5322,7 @@ def _alarm_clean():
             "last_cycle_age_min": 9.0, "futures_funding_zero": False,
             "mem_available_mb": 380.0, "disk_used_pct": 41.0, "shadow_failing": [],
             "scanner": {"murni": {"missing": False, "age_min": 5.0, "failing": False, "db_error": None},
-                        "hybrid": {"missing": True}, "acak": {"missing": True}},
+                        "gemini": {"missing": True}, "acak": {"missing": True}},
             "backup_age_h": {"db": 7.0, "scanner": 7.0}, "derivs_age_h": 6.5}
 
 def test_alarm_db_facts_read_both_timestamp_forms_and_the_latest_futures_cycle():
@@ -5479,12 +5481,12 @@ def test_alarm_watches_scanner_arms_backups_and_the_derivs_archive():
         con.commit(); con.close()
     iso = lambda m: (now - timedelta(minutes=m)).isoformat()
     arm("scanner.db", [(iso(65), None), (iso(5), None)])
-    arm("scanner_hybrid.db", [(iso(125), "x"), (iso(65), "x"), (iso(5), "APIError")])
+    arm("scanner_gemini.db", [(iso(125), "x"), (iso(65), "x"), (iso(5), "APIError")])
     f = collect_scanner_facts(d, now)
     assert f["murni"] == {"missing": False, "age_min": 5.0, "failing": False, "db_error": None}, f
-    assert f["hybrid"]["failing"] and f["acak"] == {"missing": True}, f
+    assert f["gemini"]["failing"] and f["acak"] == {"missing": True} and f["gemini_uji"] == {"missing": True}, f
     c = conditions(dict(_alarm_clean(), scanner=f))
-    assert set(c) == {"scanner_err:hybrid"}, "a not-yet-deployed arm is not an alarm"
+    assert set(c) == {"scanner_err:gemini"}, "a not-yet-deployed arm is not an alarm"
     f["murni"]["age_min"] = 80.0
     assert "80 menit" in conditions(dict(_alarm_clean(), scanner=f))["scanner:murni"]
     assert "scanner:murni" in conditions(dict(_alarm_clean(), scanner={"murni": {"missing": True}}))
@@ -5515,12 +5517,12 @@ def test_alarm_watches_scanner_arms_backups_and_the_derivs_archive():
     assert not {"report", "scoring", "macro"} & set(ok), ok
     for k in ("offsite_age_h", "news_age_h", "report_age_h", "scoring_age_h", "macro_age_h"):
         f.pop(k)
-    assert f["backup_age_h"] == {"db": 13.0, "scanner": 61.0, "scanner_hybrid": None}, \
-        "newest copy per prefix; scanner- never reads scanner_hybrid-; no source db, no check"
+    assert f["backup_age_h"] == {"db": 13.0, "scanner": 61.0, "scanner_gemini": None}, \
+        "newest copy per prefix; scanner- never reads scanner_gemini-; no source db, no check"
     assert f["derivs_age_h"] == 30.0
     c = conditions(dict(_alarm_clean(), **f))
-    assert set(c) == {"backup:scanner", "backup:scanner_hybrid", "derivs"}, set(c)
-    assert "tidak ada" in c["backup:scanner_hybrid"] and "61 jam" in c["backup:scanner"], c
+    assert set(c) == {"backup:scanner", "backup:scanner_gemini", "derivs"}, set(c)
+    assert "tidak ada" in c["backup:scanner_gemini"] and "61 jam" in c["backup:scanner"], c
 
 
 def test_ops_report_and_dashboard_show_scanner_arms_backups_and_archive():
@@ -5552,8 +5554,8 @@ def test_ops_report_and_dashboard_show_scanner_arms_backups_and_archive():
     assert ops.anomalies(dict(_clean_facts(), scanner={"acak": {"cycles_24h": 0, "errors_24h": 0}}))
     out = ops.render(dict(_clean_facts(), scanner=f), [])
     assert "<b>Scanner</b> (24 jam): 1 posisi ditutup, 1 masih terbuka" in out, out
-    assert "murni" in out and "$1.004,50" in out and "$998,00" in out and "<pre>" in out, out
-    assert "Siklus error: murni 1/2" in out, out
+    assert "Claude" in out and "$1.004,50" in out and "$998,00" in out and "<pre>" in out, out
+    assert "Siklus error: Claude 1/2" in out, out
     _assert_html_safe(out)
 
     h = dsh.host_facts(root, now, run=lambda c: "active")
@@ -6822,6 +6824,150 @@ def test_scanner_hybrid_arm_adds_engine_fields_only_to_its_own_prompt_and_db():
     assert purposes == ["scanner", "scanner_hybrid"]
 
 
+def test_llm_gemini_adapter_counts_thinking_as_output_and_prices_by_date():
+    """Prereg 2026-11-28 (H-SC3): Gemini through google-genai, thinking_level low; thinking
+    tokens are billed as output, and gemini-3.8-flash's price doubles on 2027-01-01."""
+    import os
+    from datetime import UTC, datetime
+    from types import SimpleNamespace as NS
+    from agents import llm
+    seen = {}
+
+    class Models:
+        def __init__(self, resp):
+            self.resp = resp
+        def generate_content(self, model, contents, config):
+            seen.update(model=model, contents=contents, config=config)
+            if isinstance(self.resp, Exception):
+                raise self.resp
+            return self.resp
+    ok = NS(text=' {"SOL": {"side": "LONG"}} ', candidates=[],
+            usage_metadata=NS(prompt_token_count=1300, candidates_token_count=120, thoughts_token_count=380),
+            model_version="gemini-3.8-flash-001")
+    r = llm.ask("p", system="sys", provider="gemini", max_tokens=16000, client=NS(models=Models(ok)))
+    assert (r.provider, r.model, r.input_tokens, r.output_tokens) == ("gemini", "gemini-3.8-flash", 1300, 500), r
+    assert r.text == '{"SOL": {"side": "LONG"}}'
+    cfg = seen["config"]
+    assert cfg.system_instruction == "sys" and cfg.max_output_tokens == 16000
+    assert str(cfg.thinking_config.thinking_level).upper().endswith("LOW"), cfg.thinking_config
+    cut = NS(text=None, candidates=[NS(finish_reason="FinishReason.MAX_TOKENS")], usage_metadata=None)
+    for resp, msg in ((cut, "hit max_tokens"), (NS(text="", candidates=[], usage_metadata=None), "empty reply"),
+                      (RuntimeError("429 quota"), "gemini: 429 quota")):
+        try:
+            llm.ask("p", provider="gemini", client=NS(models=Models(resp)))
+        except llm.LLMError as exc:
+            assert msg in str(exc), exc
+        else:
+            raise AssertionError(f"no LLMError for {msg}")
+    saved = os.environ.pop("GEMINI_API_KEY", None)
+    try:
+        llm.ask("p", provider="gemini")
+    except llm.LLMError as exc:
+        assert "GEMINI_API_KEY" in str(exc)
+    else:
+        raise AssertionError("a missing key must raise")
+    finally:
+        if saved is not None:
+            os.environ["GEMINI_API_KEY"] = saved
+    dec, jan = datetime(2026, 12, 31, 23, tzinfo=UTC), datetime(2027, 1, 1, tzinfo=UTC)
+    assert llm.price_of("gemini-3.8-flash", dec) == (0.75, 3.75)
+    assert llm.price_of("gemini-3.8-flash", jan) == (1.50, 7.50), "the announced 2027 price"
+    assert abs(llm.cost_usd("gemini-3.8-flash", 1300, 500, jan) - (1300 * 1.5 + 500 * 7.5) / 1e6) < 1e-12
+    assert llm.cost_usd("claude-sonnet-5-5", 1000, 0, jan) == 0.002, "other models unchanged"
+    assert llm.cost_usd("gemini-unknown", 1, 1) is None
+
+
+def test_scanner_gemini_arm_asks_gemini_the_pure_prompt_and_trials_before_gemini_from():
+    """Prereg 2026-11-28: the Gemini arm sees exactly the pure arm's input and system prompt,
+    logs to its own database, and every cycle before GEMINI_FROM goes to the trial database.
+    The hybrid arm no longer runs by default."""
+    import json
+    import os
+    import sqlite3
+    import tempfile
+    from types import SimpleNamespace as NS
+    from agents import scanner as s
+    get, now = _scanner_get(n_bars=600)
+    snap = s.snapshot(now, get)
+    seen = []
+
+    def ask(prompt, system=None, provider=None, model=None, **k):
+        seen.append((provider, model, system, prompt))
+        return NS(text=json.dumps({"SOL": {"side": "LONG", "confidence": 50, "reason": "x"}}),
+                  provider=provider, model=model, input_tokens=1300, output_tokens=500)
+    d = tempfile.mkdtemp()
+    a, g, u = (os.path.join(d, n) for n in ("pure.db", "gem.db", "u.jsonl"))
+    saved = os.environ.pop("GEMINI_SCANNER_MODEL", None)
+    try:
+        assert s.run_once(ask, get, a, now, u, snap=snap) and s.run_once(ask, get, g, now, u, snap=snap, arm="gemini")
+    finally:
+        if saved is not None:
+            os.environ["GEMINI_SCANNER_MODEL"] = saved
+    (pp, pm, ps, pprompt), (gp, gm, gs, gprompt) = seen
+    assert (pp, gp, gm) == ("anthropic", "gemini", "gemini-3.8-flash")
+    assert gs == ps == s.SYSTEM and gprompt == pprompt, "same system prompt and the same table"
+    row = sqlite3.connect(g).execute("SELECT model, cost_usd, context FROM scan_cycles").fetchone()
+    assert row[0] == "gemini-3.8-flash" and row[1] > 0 and "engine_" not in row[2]
+    assert [json.loads(x)["purpose"] for x in open(u)] == ["scanner", "scanner_gemini"]
+    assert s.GEMINI_FROM is None, "phase 0 until the trial's health gates pass (prereg)"
+    assert s.gemini_db_for("2026-12-01T00:00:00+00:00", "live", "trial") == "trial"
+    saved_gf, s.GEMINI_FROM = s.GEMINI_FROM, "2026-12-01T00:00:00+00:00"
+    try:
+        assert s.gemini_db_for("2026-11-30T23:00:00+00:00", "live", "trial") == "trial"
+        assert s.gemini_db_for("2026-12-01T00:00:00+00:00", "live", "trial") == "live"
+    finally:
+        s.GEMINI_FROM = saved_gf
+    calls = []
+    real_run, real_snap, real_digest, real_eng = s.run_once, s.snapshot, s.send_digest, s.add_engine_scores
+    s.run_once = lambda **k: calls.append((k.get("arm", "pure"), os.path.basename(str(k["db_path"])))) or 1
+    s.snapshot = lambda *a, **k: snap
+    s.send_digest = lambda *a, **k: False
+    s.add_engine_scores = lambda sn, *a, **k: sn          # no network in a test
+    saved_key = os.environ.pop("GEMINI_API_KEY", None)
+    try:
+        s.main([])
+        assert [c[0] for c in calls] == ["pure", "random"], "no key yet: skipped, not an error row"
+        calls.clear(); os.environ["GEMINI_API_KEY"] = "test"
+        s.main([])
+        assert [c[0] for c in calls] == ["pure", "gemini", "random"], calls
+        assert calls[1][1] == "scanner_gemini_trial.db", "trial before GEMINI_FROM"
+        calls.clear(); s.main(["--hybrid", "--no-gemini"])
+        assert [c[0] for c in calls] == ["pure", "hybrid", "random"], calls
+    finally:
+        s.run_once, s.snapshot, s.send_digest, s.add_engine_scores = real_run, real_snap, real_digest, real_eng
+        os.environ.pop("GEMINI_API_KEY", None)
+        if saved_key is not None:
+            os.environ["GEMINI_API_KEY"] = saved_key
+
+
+def test_scanner_eval_consensus_is_same_bar_coin_and_side_and_its_verdict_needs_both_criteria():
+    """H-SC4 (prereg 2026-11-28): a consensus pick is Claude's LONG/SHORT pick that Gemini
+    made too on the same bar, from error-free cycles of both; PASS needs CI90 > 0 and a
+    positive paired difference against Claude alone."""
+    import pandas as pd
+    import scripts.scanner_eval as e
+    t1, t2 = pd.Timestamp("2026-12-01 00:00"), pd.Timestamp("2026-12-01 01:00")
+    cc = pd.DataFrame({"id": [1, 2], "bar_close": [t1, t2], "error": [None, None]})
+    cp = pd.DataFrame({"cycle_id": [1, 1, 1, 2], "coin": ["SOL", "ETH", "ADA", "XRP"],
+                       "side": ["LONG", "SHORT", "NONE", "LONG"], "confidence": [60, 60, 0, 60]})
+    gc = pd.DataFrame({"id": [7, 8], "bar_close": [t1, t2], "error": [None, "LLMError: x"]})
+    gp = pd.DataFrame({"cycle_id": [7, 7, 7, 8], "coin": ["SOL", "ETH", "ADA", "XRP"],
+                       "side": ["LONG", "LONG", "NONE", "LONG"], "confidence": [50] * 4})
+    cons = e.consensus_picks(cc, cp, gc, gp)
+    assert list(zip(cons.coin, cons.side)) == [("SOL", "LONG")], \
+        "opposite sides, NONE, and an errored Gemini cycle are never consensus"
+    assert set(cons.cycle_id) == {1}, "rows are Claude's, so pick_values reads them unchanged"
+    days = pd.date_range("2026-12-01", periods=70)
+    up = pd.Series([0.5 + 0.01 * (i % 3) for i in range(70)], index=days)
+    assert e.consensus_verdict(up, up - 0.2, 150, 0.0, 0.0)[0] == "PASS"
+    assert e.consensus_verdict(up, up + 0.2, 150, 0.0, 0.0)[0] == "FAIL", "not better than Claude alone"
+    assert e.consensus_verdict(-up, -up - 0.2, 150, 0.0, 0.0)[0] == "FAIL"
+    assert e.consensus_verdict(up, up - 0.2, 99, 0.0, 0.0)[0] == "INCONCLUSIVE", "fewer than 100 picks"
+    assert e.consensus_verdict(up[:59], up[:59] - 0.2, 150, 0.0, 0.0)[0] == "INCONCLUSIVE", "fewer than 60 days"
+    assert e.consensus_verdict(up, up - 0.2, 150, 0.0, 0.21)[0] == "INCONCLUSIVE", "Gemini errors above 20%"
+    assert e.main(["--only", "hsc3", "--gemini-db", "/nonexistent.db"]) == 1, "nothing is scored in the trial"
+
+
 def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures():
     import json
     import os
@@ -7035,7 +7181,7 @@ def test_dashboard_method_tabs_open_with_how_it_works_and_summary_links():
                                       lambda cmd: "active"))
     finally:
         _restore_history_db(h, saved, path)
-    labels = ["Ringkasan", "Bot BTC · aturan indikator", "Scanner Claude · AI pilih koin", "Sistem"]
+    labels = ["Ringkasan", "Bot BTC · aturan indikator", "Scanner AI · pilih koin", "Sistem"]
     at = [page.index(f">{l}</button>") for l in labels]
     assert at == sorted(at), "the four tabs, in order"
     assert "Cara kerja Bot BTC" in pane(page, "btc") and "bukan AI" in pane(page, "btc")
@@ -7224,7 +7370,7 @@ def test_scanner_digest_lists_opens_and_closes_per_arm_and_is_silent_when_quiet(
     import os, tempfile
     from agents import scanner as s
     d = tempfile.mkdtemp()
-    paths = {"Claude murni": os.path.join(d, "p.db"), "Claude + engine": os.path.join(d, "h.db"),
+    paths = {"Claude murni": os.path.join(d, "p.db"), "Gemini murni": os.path.join(d, "g.db"),
              "Acak": os.path.join(d, "r.db")}
     con = s.connect(paths["Claude murni"])
     con.execute("INSERT INTO scan_positions (id, book, coin, side, opened_bar, entry, stop, target, size_usd) "
@@ -7444,7 +7590,7 @@ def test_scanner_diag_parts_on_synthetic_data_follow_the_prereg():
     e = res["part_e"]["pure"]
     assert e["five_minute_fill_pp"]["n"] == n_days and e["perp_minus_spot_pp"]["mean_abs"] < 1e-9
     assert res["part_f"]["excluded_picks"] == 0 and res["healthy"]
-    assert "random" in res["part_a"] and "hybrid" not in res["part_a"], "a missing arm is skipped"
+    assert "random" in res["part_a"] and "gemini" not in res["part_a"], "a missing arm is skipped"
     sha = res["discovery_sha256"]
     assert sha == d.sha256(disc) and json.loads(open(disc).read())["candidates"] == cands
     assert d.main(["--phase", "discovery", "--db", db, "--discovery", disc]) == 3, "discovery runs once"
@@ -7520,7 +7666,7 @@ def test_dashboard_reads_only_binds_locally_and_survives_a_broken_panel():
         from agents.scanner import connect
         sd = tempfile.mkdtemp()
         for name, days in (("scanner.db", ("2026-11-18", "2026-11-19", "2026-11-20")),
-                           ("scanner_hybrid.db", ("2026-11-19", "2026-11-20"))):
+                           ("scanner_gemini.db", ("2026-11-19", "2026-11-20"))):
             c2 = connect(os.path.join(sd, name))
             c2.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES ('x', '2026-11-17T23:00:00+00:00', '{}')")
             for i, day in enumerate(days):
@@ -7531,7 +7677,17 @@ def test_dashboard_reads_only_binds_locally_and_survives_a_broken_panel():
         tp = {t["name"]: t for t in dsh.test_progress(os.path.join(sd, "scanner.db"), now)}
         pure = tp["Claude murni vs rata-rata 9 koin"]
         assert (pure["have"], pure["picks"]) == (3, (3, 300)), "v1 cycles and NONE are not counted"
-        assert tp["Claude + engine vs Claude murni"]["have"] == 2, "only days both arms picked"
+        gem = tp["Gemini murni vs rata-rata 9 koin"]
+        assert gem["eta"] is None and "uji coba" in gem["detail"] and "Claude + Gemini sepakat" not in tp, \
+            "before GEMINI_FROM the board shows the trial, not a window"
+        import agents.scanner as scm
+        saved_gf, scm.GEMINI_FROM = scm.GEMINI_FROM, "2026-11-18T00:00:00+00:00"
+        try:
+            tp2 = {t["name"]: t for t in dsh.test_progress(os.path.join(sd, "scanner.db"), now)}
+        finally:
+            scm.GEMINI_FROM = saved_gf
+        assert tp2["Gemini murni vs rata-rata 9 koin"]["have"] == 2 and str(tp2["Gemini murni vs rata-rata 9 koin"]["eta"].date()) == "2027-02-16"
+        assert tp2["Claude + Gemini sepakat"]["have"] == 2, "only days both arms picked"
         assert str(pure["eta"].date()) == "2027-02-16"
         assert tp["Veto Claude untuk bot BTC"]["need"] == 90
         assert dsh.issues({"host": {"services": {"bot": "active"}}, "db": {"last_cycle_age_min": 5,
@@ -8007,6 +8163,9 @@ if __name__ == "__main__":
     run("scanner paper book: open, stop, target, time", test_scanner_paper_book_opens_one_per_coin_and_exits_stop_first_target_or_time)
     run("re-entry anchor only from the current run", test_live_reentry_anchor_comes_only_from_the_current_run)
     run("H-SC2 hybrid arm: engine fields, own db",  test_scanner_hybrid_arm_adds_engine_fields_only_to_its_own_prompt_and_db)
+    run("gemini adapter: thinking billed, 2027 price", test_llm_gemini_adapter_counts_thinking_as_output_and_prices_by_date)
+    run("H-SC3 gemini arm: pure prompt, trial first", test_scanner_gemini_arm_asks_gemini_the_pure_prompt_and_trials_before_gemini_from)
+    run("H-SC4 consensus: same bar/coin/side, verdict", test_scanner_eval_consensus_is_same_bar_coin_and_side_and_its_verdict_needs_both_criteria)
     run("random arm: count-matched, seeded, no model", test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures)
     run("scanner digest: per arm, silent when quiet", _before_scanner_reset(test_scanner_digest_lists_opens_and_closes_per_arm_and_is_silent_when_quiet))
     run("H-SCD diag: parts, split, hash lock",      test_scanner_diag_parts_on_synthetic_data_follow_the_prereg)
