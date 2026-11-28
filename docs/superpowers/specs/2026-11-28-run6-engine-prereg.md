@@ -113,3 +113,17 @@ profitable. The route to profit remains H-MA and whatever a passing test license
 - a scoring-day entry keyed on run 6's `started_at` + 60 days.
 
 All of it is on `develop`, and none of it is deployed while run 5 is live.
+
+## Addendum 2026-11-28b: start now, and a run-scoped breaker (owner: "oke mulai sekarang, run 6 baru")
+
+- **When:** run 6 starts at the next bot restart after this ships, not on 2027-02-18. The
+  owner chose a new run, so the demo account restarts at $1,000. Open position #24 (futures
+  SELL $59,217) is carried as run 5's and runs out on its own levels.
+- **What it truncates, per those preregs:** H-VG's and H-VR/H-BS's windows restart at run 6's
+  `started_at`. Each had about 8 days. Their addenda carry the new dates.
+- **A4, design decision: the circuit breaker counts only this run's positions.**
+  `trading.history.get_drawdown(mode, since=started_at)`. It used to read the all-time
+  curve, where futures sat at 7.7% of its 15% limit. Earlier runs' losses would have blocked
+  run 6's entries after two losses. The daily-loss limit is unchanged (it is per UTC day).
+- The ceilings and thresholds are as stated in A1: futures 23.25 / 4.56 and spot 21.25 /
+  4.06. Both are base values, which the adaptive controller then moves.

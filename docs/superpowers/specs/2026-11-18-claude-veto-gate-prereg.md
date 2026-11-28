@@ -179,3 +179,13 @@ Per § Window and restarts the window restarts. It was 52 minutes old with no op
 
 **New window:** 2026-11-20 17:57:15 UTC (the bot's restart at `f10a685`) to 2027-02-18
 17:57:15 UTC. Everything else is unchanged.
+
+## Amendment 2026-11-28: the window restarts at run 6's start
+
+Run 6 changes the trading path (S&P off, the greed SELL bonus off, a run-scoped breaker; see
+`2026-11-28-run6-engine-prereg.md`). Per § Window and restarts, the H-VG window ends at that
+restart, and it restarts at run 6's `started_at`, with the same length and criteria. The
+scorer's start constant is set to that timestamp in a commit right after the restart, before
+any window data is scored. The dashboard board (`FIXED_TESTS`) follows it, guarded by
+`test_dashboard_fixed_tests_match_their_scorers`. About 8 days of the old window are not
+scored. They are too few for any power guard here.

@@ -68,6 +68,13 @@ def tests(facts):
          [[PY, "scripts/scanner_diag.py", "--phase", "confirm", "--discovery",
            f"{out}/H-SCD-discovery.json", "--sha-file", f"{out}/H-SCD-discovery.sha256",
            "--out", f"{out}/H-SCD-2.json"]]),
+        # H-R6 (2026-11-28-run6-engine-prereg.md): run 6's own 60 days, from the manifest.
+        ("H-R6", "Run 6: S&P dinetralkan / dibalik, DXY+emas dibuang (varian live)",
+         lambda f, now: ((f.get("run_start") is not None and f["run_start"] >= "2026-11-28"
+                          and now >= datetime.fromisoformat(f["run_start"]) + timedelta(days=60)),
+                         f'60 hari dari {f.get("run_start") or "awal run 6"}'),
+         [[PY, "scripts/run6_eval.py", "--db", "data/signal_history.db", "--manifest",
+           "data/paper_run_manifest.json", "--out", f"{out}/H-R6.json"]]),
         ("H-VR/H-BS", "Perbaikan engine: aturan varian dan arah basis", on(run4b),
          [[PY, "scripts/run4b_eval.py", "--db", "data/signal_history.db", "--out", f"{out}/H-VR-H-BS.json"]]),
         ("H-DR", "Data long/short memprediksi harga", on(hdr),

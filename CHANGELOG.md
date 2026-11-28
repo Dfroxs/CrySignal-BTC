@@ -4,6 +4,40 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — run 6 engine (built): S&P off on its own checkpoint, greed SELL bonus off, run-scoped breaker, 3 live variants
+
+Owner: "oke mulai sekarang, run 6 baru". Pre-registered in
+`docs/superpowers/specs/2026-11-28-run6-engine-prereg.md` and its addendum b. Ships at the
+next bot restart, which starts run 6 with a new manifest.
+
+**Engine:**
+- **A1:** S&P moves out of `market_structure` into `_mark('sp500')`, and goes into
+  `DISABLED_CONDITIONS`, where it keeps a live record. CONDITION_MAX becomes
+  `market_structure` (2.50, 3.75) and `sp500` (0.50, 1.00).
+- **Ceilings and base thresholds:** futures 23.25 / 4.56, spot 21.25 / 4.06.
+- **A2:** `integrate_news_with_signal` no longer adds +1.5 to a SELL at F&G ≥ 80 (H-FG2). The
+  fear leg stays.
+- **A4:** the circuit breaker reads `get_drawdown(mode, since=started_at)`. Earlier runs'
+  losses sat at 7.7% of the 15% futures limit, and no longer count.
+
+**Variants:** `signals/variants.py` gains `run5_sp500`, `sp500_flip` and `no_dxy_gold`
+(`rewrite_variant`, and a per-variant `enable` override of the disabled set).
+
+**Scoring:**
+- `scripts/run6_eval.py` runs H-R6-N/S/DG with Holm.
+- The scoring-day entry H-R6 is due 60 days after a run-6 manifest.
+- `live_ic.BOOKS` adds the three variants.
+
+**Windows:** H-VG and H-VR/H-BS restart at run 6's start (amendments). Their constants are set
+right after the restart.
+
+**Tests:**
+- 5 new: A1, A2, B, the H-R6 scorer, and run-scoped drawdown.
+- Four run-5 era tests moved to run 6.
+- 373/374 pass. The one failure is the pre-existing `resting orders` test.
+
+---
+
 ## 2026-11-28 — dashboard + alarm fixes for the multi-arm trial
 
 Found on the live page after the deploy at `bb88c4e`, which showed "5 masalah".
