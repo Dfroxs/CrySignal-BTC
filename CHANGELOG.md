@@ -4,6 +4,33 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — results: H-MK, the S&P 500 condition is WRONG-WAY; DXY, gold and VIX INCONCLUSIVE
+
+The first test of the engine's cross-asset inputs. `backtest.py` scores them NEUTRAL, and the
+entry results had called them unhistoried, but Yahoo has daily history. Pre-registered in
+`docs/superpowers/specs/2026-11-28-macro-cross-asset-prereg.md`; results are in
+`2026-11-28-macro-cross-asset-results.md`.
+
+**Method:** the daily change on day D against BTC from D+1's open, 24h. Discovery 2018–22,
+confirmation 2023–26, Holm over the 4 features.
+
+**S&P 500 is WRONG-WAY:**
+- IC −0.035 in discovery, −0.062 in confirmation, CI [−0.115, −0.015];
+- negative in 8 of 10 years;
+- in confirmation, BTC runs **+0.36 pp** above the mean after S&P-down days.
+
+The engine adds to SELL on those days, which is backwards.
+
+**The others:**
+- VIX is positive but fails Holm. It is the same effect seen from the other side.
+- DXY flips sign between the periods.
+- Gold is about 0.
+
+**Licensed:** pre-register flipping or neutralising condition 10 for the next run, and treat
+DXY and gold as candidates to neutralise (an owner decision). Nothing changes during the run.
+
+---
+
 ## 2026-11-28 — results: H-EX FAIL (no exit rule makes random entries profitable; books keep E0)
 
 Run under `docs/superpowers/specs/2026-11-28-exit-rules-prereg.md`, where the prereg
