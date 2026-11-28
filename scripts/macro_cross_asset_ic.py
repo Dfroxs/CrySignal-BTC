@@ -57,7 +57,7 @@ def fetch_btc(fetch=None):
         from signals.ohlcv import _fetch_ohlcv_range as fetch
     bars = fetch("BTC/USDT", "1d", int(pd.Timestamp("2017-12-01").timestamp() * 1000), None)
     df = pd.DataFrame(bars, columns=["ts", "open", "high", "low", "close", "volume"])
-    df.index = pd.to_datetime(df.pop("ts"), unit="ms").date
+    df.index = pd.to_datetime(df.pop("ts"), unit="ms").dt.date
     return df[["open", "close"]]
 
 
