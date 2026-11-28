@@ -4545,7 +4545,7 @@ def test_veto_gate_episode_effect_follows_the_gate_and_guards_power():
     import inspect
     import pandas as pd
     import scripts.veto_gate_eval as vg
-    assert str(vg.FROM) == "2026-11-20 17:57:15" and str(vg.SCORE_BY) == "2027-02-18 17:57:15", \
+    assert str(vg.FROM) == "2026-11-28 21:51:54" and str(vg.SCORE_BY) == "2027-02-26 21:51:54", \
         "the window starts at the resting-orders restart (4th amendment)"
     assert "refused" in inspect.getsource(vg.main)
     t = lambda h: pd.Timestamp("2026-11-20") + pd.Timedelta(hours=h)
@@ -4581,12 +4581,12 @@ def test_run4b_window_and_verdicts_follow_the_prereg():
     import numpy as np
     import pandas as pd
     import scripts.run4b_eval as r
-    assert str(r.FROM) == "2026-11-20 17:57:15" and str(r.END) == "2027-01-19 17:57:15"
+    assert str(r.FROM) == "2026-11-28 21:51:54" and str(r.END) == "2027-01-27 21:51:54"
     assert "refused" in inspect.getsource(r.main)
-    idx = pd.date_range("2026-11-19 00:00", "2027-01-20 00:00", freq="h")
+    idx = pd.date_range("2026-11-27 00:00", "2027-01-29 00:00", freq="h")
     w = r.window(pd.DataFrame({"x": np.arange(len(idx))}, index=idx))
-    assert w.index.min() == pd.Timestamp("2026-11-20 18:00"), "first full hour after the restart"
-    assert (w.index + pd.Timedelta(hours=24) <= r.END).all() and w.index.max() == pd.Timestamp("2027-01-18 17:00")
+    assert w.index.min() == pd.Timestamp("2026-11-28 22:00"), "first full hour after the run-6 restart"
+    assert (w.index + pd.Timedelta(hours=24) <= r.END).all() and w.index.max() == pd.Timestamp("2027-01-26 21:00")
     # H-VR needs BOTH a positive gap to base and a positive own IC
     assert r.verdict_vr((0.12, 0.05, 0.2), (0.08, 0.02, 0.15), 1200) == "PASS"
     assert r.verdict_vr((0.12, 0.05, 0.2), (0.02, -0.1, 0.13), 1200) == "INCONCLUSIVE", "less wrong than base is not enough"

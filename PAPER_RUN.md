@@ -2,6 +2,33 @@
 
 **Rewritten 2026-10-09, when run 3 started. Read this first when you come back.**
 
+**Run 6 started 2026-11-28 21:51:54 UTC at `12d6338`** (PR #89). Owner: "oke mulai sekarang, run 6 baru".
+- **Run 5 archived:** `data/paper_run_manifest.run5.json`, plus
+  `data/backups/FINAL-run5-20261128-2151-signal_history.db` (integrity ok).
+- **New manifest:** `start_paper_run.py --force`, `started_at` 21:51:54, with thresholds spot
+  4.06 / futures 4.56 (ceilings 21.25 / 23.25).
+- **Bot:** restarted by `pkill -f '[r]un_bot.py'`. systemd respawned it after its 30 s
+  RestartSec, pid **530254**, active 21:52:35. `spotsignal-dash` and `spotsignal-qa` were
+  restarted too.
+- **Carried:** #24 (futures SELL $59,217, opened 11-27 15:01, trail $60,498) belongs to run 5
+  and runs out on its own levels. Until it closes, run 6's futures cannot open (one position
+  at a time).
+- **Run-scoped breaker:** run-6 drawdown 0.0 / 0.0. The all-time figure, futures 7.7%, no
+  longer counts.
+- **What changed:**
+  - S&P is off, with its own checkpoint (H-MK WRONG-WAY);
+  - the F&G ≥ 80 SELL bonus is off (H-FG2);
+  - the breaker counts only this run;
+  - there are 3 new live variants (H-R6);
+  - the exit shadow is on Haiku 4.5;
+  - the token log redaction is in `run_bot`.
+- **Windows restart at 21:51:54:**
+  - H-VG to 2027-02-26 21:51:54;
+  - H-VR/H-BS to 2027-01-27 21:51:54;
+  - H-R6 at started_at + 60 d (2027-01-27), from the manifest;
+  - the dashboard board matches (guard test).
+- **Unaffected:** H-MA (scanner trial, separate process) and H-DR (archive).
+
 **Run 6, how to start it** (owner: now; prereg `2026-11-28-run6-engine-prereg.md` +
 addendum b).
 

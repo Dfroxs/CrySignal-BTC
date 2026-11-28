@@ -33,7 +33,7 @@ from scripts.shadow_cluster import episodes  # noqa: E402
 from scripts.shadow_eval import TF, _hourly_prices, signed_forward, trade_outcomes  # noqa: E402
 
 PROVIDER = "anthropic"
-FROM = pd.Timestamp("2026-11-20 17:57:15")      # shadow-context + S/R-off restart (7th amendment); was 11-20 17:05:03
+FROM = pd.Timestamp("2026-11-28 21:51:54")      # run 6 start (amendment 2026-11-28); was 11-20 17:57:15
 SCORE_BY = FROM + pd.Timedelta(days=90)         # window end and earliest scoring date
 GAP_H = 12
 MIN_EPISODES, MIN_ACTED = 30, 10                # power guard
