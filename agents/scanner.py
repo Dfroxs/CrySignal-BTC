@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 UNIVERSE = ("BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "LINK", "AVAX")  # prereg, fixed
 SIDES = ("LONG", "SHORT", "NONE")
-DEFAULT_MODEL = "claude-opus-5-5"            # prereg: the model of H-S/H-X
+DEFAULT_MODEL = "claude-sonnet-5-5"          # addendum 2026-11-28: was claude-opus-5-5 (cost)
 FAPI = "https://fapi.binance.com"
 BAR_MS = 3_600_000
 KLINES = 1000                                 # EMA200's seed weight after 1000 bars ~ e^-10
@@ -406,7 +406,9 @@ BOOK_COST_PP = BOOKS["futures"]["cost_pp"]
 # H-SC / H-SC2 / H-SCD count only cycles from this bar close on. A position opened before it
 # is carried: it runs out on its own levels (<= BOOK_HOLD_H) and holds its coin's slot, but
 # no balance counts it. Compared as text, the format every scan_* timestamp is stored in.
-WINDOW_FROM = "2026-11-21T00:00:00+00:00"
+# Moved 2026-11-28 (owner, cost): the model went from Opus 5.5 to Sonnet 5.5, and a new model
+# is a new test, so every window and book restarts at the first UTC day of Sonnet cycles.
+WINDOW_FROM = "2026-11-29T00:00:00+00:00"
 
 
 def book_account(con, book="futures"):

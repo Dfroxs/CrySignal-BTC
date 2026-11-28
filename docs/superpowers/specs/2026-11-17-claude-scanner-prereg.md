@@ -227,3 +227,28 @@ It is the owner's decision, not a test result. Nothing on the window had been co
   **carried**: it runs out on its own levels (24h at most) and still holds its coin's
   slot, but no balance counts it.
 - **Unchanged:** statistic, criteria, the random arm's dealing, and the prompt.
+
+## Addendum 2026-11-28: model to Sonnet 5.5, so the window and books restart at 2026-11-29 00:00 UTC (owner)
+
+The owner asked to cut the API cost. Written before any Sonnet cycle exists.
+
+- **Model:** `claude-sonnet-5-5`, effort low, for both arms (`SCANNER_MODEL` on the VPS
+  from 2026-11-28, `agents.scanner.DEFAULT_MODEL` in the code). This prereg says "a model
+  change is recorded per row and splits the test", and "a new model would be a new test".
+  So the change is treated as a new test of the same hypothesis.
+- **Why Sonnet, not Haiku:** a FAIL on a much weaker model could not tell "an LLM cannot pick
+  coins" from "this model is too weak". That result would be INCONCLUSIVE and have to be
+  re-run. Sonnet 5.5 is the same generation as Opus 5.5 at half the price.
+- **Window:** H-SC (90 days and 300 picks) and H-SC2 (60 paired days) count only v2 cycles
+  with `bar_close >= 2026-11-29T00:00:00+00:00` (`agents.scanner.WINDOW_FROM`). It starts
+  on a UTC-day boundary because a day is the unit. The Sonnet cycles before it are a warm-up,
+  never scored.
+- **Opus segment:** the v2 Opus cycles from 2026-11-21 00:00 to 2026-11-28 23:00 stay in the
+  databases. They are about 8 days, far below the 90-day minimum, and are never scored. Nothing
+  on them had been computed.
+- **Earliest scoring:** H-SC about 2027-02-27; H-SC2 about 2027-01-28.
+- **Books:** every arm's books start again at $1,000. Positions opened before the boundary are
+  carried, the same way as in the 2026-11-20 reset.
+- **Expected cost:** about $0.22 a day for both arms, against about $0.43 on Opus (Opus figures
+  measured from `cost_usd`; the Sonnet figure is the price ratio).
+- **Unchanged:** prompt v2, statistic, criteria, the random arm's dealing, and the universe.

@@ -21,6 +21,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -99,6 +100,18 @@ def parse_exit_opinion(text):
     return {"verdict": verdict, "confidence": conf, "reason": str(reason or "")[:300]}
 
 
+# Owner, 2026-11-28 (cost): exit opinions feed no running test (H-X closed INCONCLUSIVE in
+# run 3), so Claude's runs on Haiku. The entry shadow keeps LLM_MODEL_ANTHROPIC: H-VG scores it.
+EXIT_MODELS = {"anthropic": "claude-haiku-4-5"}
+
+
+def exit_model(provider):
+    """Claude: EXIT_SHADOW_MODEL, else Haiku. Any other provider: None, so llm's default."""
+    if provider != "anthropic":
+        return None
+    return os.getenv("EXIT_SHADOW_MODEL") or EXIT_MODELS["anthropic"]
+
+
 def _base(pos, price, ctx, provider):
     p = ctx["position"]
     return {"timestamp": datetime.now(UTC).isoformat(), "position_id": pos.get("id"),
@@ -113,7 +126,8 @@ def _base(pos, price, ctx, provider):
 def _one(pos, price, ctx, provider, prompt, ask_fn):
     rec, t0 = _base(pos, price, ctx, provider), time.time()
     try:
-        reply = ask_fn(prompt, system=EXIT_SYSTEM, provider=provider, max_tokens=16000)
+        reply = ask_fn(prompt, system=EXIT_SYSTEM, provider=provider, model=exit_model(provider),
+                       max_tokens=16000)
         rec.update(model=reply.model, input_tokens=reply.input_tokens,
                    output_tokens=reply.output_tokens)
         o = parse_exit_opinion(reply.text)

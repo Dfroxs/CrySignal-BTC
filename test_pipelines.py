@@ -4028,6 +4028,34 @@ def test_exit_shadow_records_each_open_position_in_the_background():
     finally:
         _restore_history_db(h, saved, path)
 
+
+def test_exit_shadow_asks_claude_on_haiku_and_leaves_the_entry_shadow_on_its_model():
+    """Owner, 2026-11-28 (cost): exit opinions feed no running test, so Claude's run on Haiku
+    (EXIT_SHADOW_MODEL overrides). The entry shadow passes no model: H-VG scores Opus there."""
+    import os
+    from types import SimpleNamespace as NS
+    from agents import exit_shadow, shadow
+    seen = []
+    def ask(prompt, system=None, provider=None, model=None, **k):
+        seen.append((provider, model))
+        return NS(text='{"verdict": "HOLD", "confidence": 55, "reason": "x"}',
+                  provider=provider, model=model or "default", input_tokens=1, output_tokens=1)
+    saved = os.environ.pop("EXIT_SHADOW_MODEL", None)
+    try:
+        exit_shadow.exit_opinions_for(_open_position(), 81000.0, _shadow_signal(),
+                                      ("anthropic", "deepseek"), ask)
+        assert sorted(seen, key=str) == [("anthropic", "claude-haiku-4-5"), ("deepseek", None)], seen
+        os.environ["EXIT_SHADOW_MODEL"] = "claude-sonnet-5-5"
+        assert exit_shadow.exit_model("anthropic") == "claude-sonnet-5-5"
+        assert exit_shadow.exit_model("deepseek") is None
+    finally:
+        os.environ.pop("EXIT_SHADOW_MODEL", None)
+        if saved is not None:
+            os.environ["EXIT_SHADOW_MODEL"] = saved
+    seen.clear()
+    shadow._one(_shadow_signal(), "anthropic", "p", ask)
+    assert seen == [("anthropic", None)], "the entry shadow must keep its model (H-VG)"
+
 def test_exit_shadow_decision_value_and_verdict():
     """Value of a CLOSE = close-now P&L − the position's final P&L; of a HOLD, the
     reverse. Positive means following the agent would have done better than the bot's own
@@ -7133,11 +7161,13 @@ def test_scanner_reset_carries_old_positions_and_restarts_every_window():
     import scripts.scanner_eval as e
     from agents import dashboard as dsh, ops_report as ops
     from agents.scanner import BOOK_START_USD, WINDOW_FROM, book_account, connect, open_book
-    assert WINDOW_FROM == "2026-11-21T00:00:00+00:00"
+    assert WINDOW_FROM == "2026-11-29T00:00:00+00:00"
+    from agents.scanner import DEFAULT_MODEL
+    assert DEFAULT_MODEL == "claude-sonnet-5-5", "addendum 2026-11-28: the scanner runs on Sonnet"
     root = Path(tempfile.mkdtemp()); (root / "data").mkdir()
     db = root / "data" / "scanner.db"
     con = connect(db)
-    old, new = "2026-11-20T10:00:00+00:00", "2026-11-21T02:00:00+00:00"
+    old, new = "2026-11-28T10:00:00+00:00", "2026-11-29T02:00:00+00:00"
     for bar in (old, new):
         con.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES (?,?,?)",
                     (bar, bar, json.dumps({"bar_closed_utc": bar, "prompt": "v2"})))
@@ -7163,8 +7193,8 @@ def test_scanner_reset_carries_old_positions_and_restarts_every_window():
     c.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES (?,?,?)",
               (old, old, json.dumps({"bar_closed_utc": old, "prompt": "v2"})))
     c.commit(); c.close()
-    tp = {t["name"]: t for t in dsh.test_progress(only_old, datetime(2026, 11, 20, 18, tzinfo=UTC))}
-    assert str(tp["Claude murni vs rata-rata 9 koin"]["eta"].date()) == "2027-02-19", \
+    tp = {t["name"]: t for t in dsh.test_progress(only_old, datetime(2026, 11, 28, 18, tzinfo=UTC))}
+    assert str(tp["Claude murni vs rata-rata 9 koin"]["eta"].date()) == "2027-02-27", \
         "before the window's first cycle the board counts from its start, not 'waiting for a prompt'"
     rows = [{"book": "futures", "coin": c, "side": "LONG", "opened_bar": o, "closed_bar": cl,
              "pnl_pct": 1.0, "pnl_usd": p, "size_usd": 100, "outcome": "TIME" if cl else None,
@@ -7172,7 +7202,7 @@ def test_scanner_reset_carries_old_positions_and_restarts_every_window():
     sb = dsh.scan_book(rows)
     assert sb["realised"] == BOOK_START_USD + 2.5 and sb["upnl"] == 7.0 and sb["used"] == 100, sb
     assert sb["carried"] == 1 and [p["coin"] for p in sb["open"]] == ["XRP", "ADA"] and sb["open"][1]["carried"]
-    m = ops.collect_scanner_facts(root, datetime(2026, 11, 21, 3, tzinfo=UTC))["murni"]
+    m = ops.collect_scanner_facts(root, datetime(2026, 11, 29, 3, tzinfo=UTC))["murni"]
     assert m["books"]["futures"]["balance"] == BOOK_START_USD + 2.5 and m["books"]["futures"]["open"] == 3, m
     # BTC: a position opened before the manifest's started_at is carried, out of the account
     h, saved, bdb = _temp_history_db()
@@ -7852,6 +7882,7 @@ if __name__ == "__main__":
     run("exit context = the position as held",   test_exit_context_describes_the_position_as_the_bot_holds_it)
     run("exit opinion: CLOSE or HOLD only",       test_exit_opinion_parses_close_or_hold_only)
     run("each open position, in background",      test_exit_shadow_records_each_open_position_in_the_background)
+    run("exit shadow: Claude on Haiku, entry kept", test_exit_shadow_asks_claude_on_haiku_and_leaves_the_entry_shadow_on_its_model)
     run("decision value + clustered verdict",     test_exit_shadow_decision_value_and_verdict)
     run("run_bot runs exit shadow in background", test_run_bot_runs_the_exit_shadow_in_the_background)
 
