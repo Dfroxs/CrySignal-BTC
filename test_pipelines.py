@@ -748,7 +748,8 @@ def test_greed_no_longer_penalises_a_buy_but_the_fear_leg_stays():
         assert not any("GREED" in r for r in greedy["reasons"]), greedy["reasons"]
         assert eng.integrate_news_with_signal(sig("BUY"), news(15))["strength"] == 8.5, "fear bonus stays"
         assert eng.integrate_news_with_signal(sig("SELL"), news(25))["strength"] == 6.5, "fear SELL penalty stays"
-        assert eng.integrate_news_with_signal(sig("SELL"), news(85))["strength"] == 8.5, "extreme-greed SELL bonus stays"
+        assert eng.integrate_news_with_signal(sig("SELL"), news(85))["strength"] == 7.0, \
+        "run 6 A2: the extreme-greed SELL bonus is gone too (H-FG2)"
     finally:
         eng.check_upcoming_macro_events = orig
 
@@ -1155,6 +1156,16 @@ def test_drawdown_is_peak_to_trough():
         assert abs(cur_dd - 18.0) < 1e-6, f"current drawdown should be 18%, got {cur_dd}"
         assert abs(max_dd - 18.0) < 1e-6, f"max drawdown should be 18%, got {max_dd}"
         assert max(0, -total) == 0, "the old measure saw no drawdown at all"
+        # Run-scoped (run 6, 2026-11-28): a run's breaker counts only positions OPENED in it,
+        # as every other per-run figure does; earlier runs' losses never block a new run.
+        assert h.get_drawdown("spot", since="2026-08-22T00:00:00") == (18.0, 18.0), "-10 then -8, from a peak of 0"
+        assert h.get_drawdown("spot", since="2026-08-23 00:00:00") == (8.0, 8.0), "both stored timestamp forms"
+        assert h.get_drawdown("spot", since="2026-09-01T00:00:00+00:00") == (0.0, 0.0)
+        assert h.get_drawdown("spot", since=None) == (cur_dd, max_dd), "no boundary = all-time, as before"
+        import inspect, run_bot
+        src = inspect.getsource(run_bot)
+        assert '_h.get_drawdown("spot", since=_run_started_at())' in src and \
+               '_h.get_drawdown("futures", since=_run_started_at())' in src, "the breaker passes the run start"
     finally:
         try:
             h.DB.close()
@@ -1460,12 +1471,127 @@ def test_support_resistance_is_pruned_from_both_modes_after_h_sr_failed():
     at the next restart. It carries 0.75 in both modes, so both ceilings and every derived
     threshold fall with it."""
     import config
-    assert config.DISABLED_CONDITIONS == frozenset({"basis", "taker", "support_resistance", "sr_zone"})
+    assert {"basis", "taker", "support_resistance", "sr_zone"} <= config.DISABLED_CONDITIONS
     assert config.CONDITION_MAX["support_resistance"] == (0.75, 0.75)
-    assert (config.SPOT_MAX_SCORE, config.SPOT_THRESHOLD,
-            config.SPOT_THRESHOLD_MIN, config.SPOT_THRESHOLD_MAX) == (21.75, 4.16, 2.90, 6.77)
-    assert (config.SIGNAL_MAX_SCORE, config.SIGNAL_THRESHOLD,
-            config.THRESHOLD_MIN, config.THRESHOLD_MAX) == (24.25, 4.76, 3.66, 7.32)
+    # Run 6 took S&P out as well (its own test), so the ceilings are 23.25 / 21.25 now; S/R
+    # still accounts for its 0.75 of the drop from 25.00 / 22.50.
+    cm = config.CONDITION_MAX
+    assert config.SIGNAL_MAX_SCORE == sum(v[1] for k, v in cm.items() if k not in config.DISABLED_CONDITIONS)
+    assert config.SPOT_MAX_SCORE == sum(v[0] for k, v in cm.items() if k not in config.DISABLED_CONDITIONS)
+
+
+def test_run6_sp500_has_its_own_checkpoint_and_is_disabled_and_ceilings_fall():
+    """Run 6 A1 (prereg 2026-11-28-run6-engine): S&P (H-MK WRONG-WAY) moves out of the
+    market_structure checkpoint into its own, then into DISABLED_CONDITIONS. Enabled, it adds
+    exactly its weight; disabled, its would-be score is kept as a live record only."""
+    import config
+    from signals.engine import generate_signals
+    from signals.indicators import detect_support_resistance
+    assert "sp500" in config.DISABLED_CONDITIONS
+    assert config.CONDITION_MAX["sp500"] == (0.50, 1.00) and config.CONDITION_MAX["market_structure"] == (2.50, 3.75)
+    assert (config.SIGNAL_MAX_SCORE, config.SIGNAL_THRESHOLD, config.THRESHOLD_MIN, config.THRESHOLD_MAX) == \
+        (23.25, 4.56, 3.51, 7.02)
+    assert (config.SPOT_MAX_SCORE, config.SPOT_THRESHOLD, config.SPOT_THRESHOLD_MIN, config.SPOT_THRESHOLD_MAX) == \
+        (21.25, 4.06, 2.83, 6.61)
+    df = _synthetic_df()
+    sr = detect_support_resistance(df)
+    for mode, w in (("futures", 1.0), ("spot", 0.5)):
+        for bias, side in (("BULLISH", 0), ("BEARISH", 1)):
+            ms = {"funding": {"rate_pct": 0.004, "bias": "NEUTRAL"}, "long_short": {"ratio": 1.2, "bias": "NEUTRAL"},
+                  "dxy": {"bias": "BULLISH", "change_pct": -0.5}, "sp500": {"bias": bias, "change_pct": 1.0}}
+            on_set = set(config.DISABLED_CONDITIONS) - {"sp500"}
+            on = generate_signals(df, None, ms, sr, mode=mode, threshold_override=4.0, disabled=on_set)
+            off = generate_signals(df, None, ms, sr, mode=mode, threshold_override=4.0)
+            got = (on["buy_score"] - off["buy_score"], on["sell_score"] - off["sell_score"])
+            want = (w, 0.0) if side == 0 else (0.0, w)
+            assert all(abs(a - b) < 1e-9 for a, b in zip(got, want)), (mode, bias, got)
+            assert on["_contributions"]["sp500"] == want and off["_contributions"]["sp500"] == (0.0, 0.0)
+            assert off["_disabled_contributions"]["sp500"] == want, "a disabled S&P keeps a live record"
+            assert on["_contributions"]["market_structure"] == off["_contributions"]["market_structure"], \
+                "market_structure no longer carries S&P (DXY stays in it)"
+            assert not any("S&P500" in r for r in off["reasons"]), "a disabled condition tells no one it fired"
+
+
+def test_run6_extreme_greed_no_longer_adds_to_a_sell_and_the_fear_leg_stays():
+    """Run 6 A2: H-FG2 found greed before BETTER returns, so the +1.5 SELL bonus at F&G >= 80
+    goes, as the >= 70 BUY penalty went. The fear leg (H-FG1, owner) is unchanged."""
+    import signals.engine as eng
+    from signals.engine import integrate_news_with_signal
+    orig = eng.check_upcoming_macro_events
+    eng.check_upcoming_macro_events = lambda: (False, None)     # no real calendar in a test
+    base = lambda t: {"type": t, "strength": 5.0, "reasons": [], "buy_score": 6.0, "sell_score": 6.0,
+                      "confidence": "MEDIUM", "entry_price": 100.0, "stop_loss": 95.0, "take_profit": 110.0}
+    news = lambda v: {"fear_greed": {"value": v, "label": "x"}, "sentiment": "NEUTRAL", "confidence": 0,
+                      "macro_hold": False}
+    sell_greed = integrate_news_with_signal(base("SELL"), news(85), None)
+    assert sell_greed["strength"] == 5.0 and not any("EXTREME GREED" in r for r in sell_greed["reasons"])
+    buy_fear = integrate_news_with_signal(base("BUY"), news(15), None)
+    assert buy_fear["strength"] == 6.5, "the extreme-fear BUY bonus stays"
+    sell_fear = integrate_news_with_signal(base("SELL"), news(25), None)
+    eng.check_upcoming_macro_events = orig
+    assert sell_fear["strength"] == 4.5, "the fear SELL penalty stays"
+
+
+def test_run6_variants_put_sp500_back_flip_it_or_drop_dxy_and_gold():
+    """Run 6 Part B: three live variants, same engine and news overlay, never traded."""
+    import config
+    from signals import variants as v
+    from signals.indicators import detect_support_resistance
+    assert {"rel_engine_dir", "rel_ic_dir", "run5_sp500", "sp500_flip", "no_dxy_gold"} <= set(v.VARIANTS)
+    df = _synthetic_df()
+    ms = {"funding": {"rate_pct": 0.004, "bias": "NEUTRAL", "basis_pct": 0.0}, "long_short": {"ratio": 1.2, "bias": "NEUTRAL"},
+          "dxy": {"bias": "BULLISH", "change_pct": -0.5}, "sp500": {"bias": "BULLISH", "change_pct": 1.0},
+          "gold": {"change_pct": -1.0}, "vix": {"change_pct": 5.0}}
+    from signals.engine import generate_signals
+    sr = detect_support_resistance(df)
+    base = generate_signals(df, None, ms, sr, mode="futures", threshold_override=4.0)
+    out = v.score_variants(df, None, ms, sr, "futures", 4.0, None, {}, base=base)
+    b, r5, fl, nd = (out[k] for k in ("base", "run5_sp500", "sp500_flip", "no_dxy_gold"))
+    assert abs(r5["buy_score"] - b["buy_score"] - 1.0) < 1e-9 and abs(r5["sell_score"] - b["sell_score"]) < 1e-9
+    assert abs(fl["sell_score"] - b["sell_score"] - 1.0) < 1e-9 and abs(fl["buy_score"] - b["buy_score"]) < 1e-9
+    no_dxy = generate_signals(df, None, dict(ms, dxy={"bias": "NEUTRAL"}, gold={"change_pct": 0.0}), sr,
+                              mode="futures", threshold_override=4.0)
+    assert (nd["buy_score"], nd["sell_score"]) == (no_dxy["buy_score"], no_dxy["sell_score"])
+    assert nd["buy_score"] < b["buy_score"], "DXY falling no longer adds to BUY"
+    assert ms["sp500"]["bias"] == "BULLISH" and ms["dxy"]["bias"] == "BULLISH", "the live input is never mutated"
+
+
+def test_run6_eval_window_holm_and_its_scoring_day_entry():
+    """H-R6 (prereg 2026-11-28-run6-engine): the window is run 6's own 60 days from the
+    manifest; Holm over three paired differences; scoring day waits for run 6's 60 days."""
+    import json, os, tempfile
+    from datetime import UTC, datetime
+    import numpy as np
+    import pandas as pd
+    import scripts.run6_eval as r
+    from agents import scoring_day as sd
+    d = tempfile.mkdtemp()
+    man = os.path.join(d, "m.json")
+    json.dump({"started_at": "2026-11-29T10:30:00+00:00"}, open(man, "w"))
+    start = r.run_start(man)
+    assert start == pd.Timestamp("2026-11-29 10:30")
+    idx = pd.date_range("2026-11-29 09:00", periods=24 * 70, freq="h")
+    w = r.window(pd.DataFrame({"x": 1}, index=idx), start)
+    assert w.index.min() == pd.Timestamp("2026-11-29 11:00"), "from the first full hour of run 6"
+    assert w.index.max() + pd.Timedelta(hours=24) <= start + pd.Timedelta(days=60)
+    rng = np.random.default_rng(0)
+    y = rng.normal(0, 1, 1500); good = y + rng.normal(0, 1, 1500); noise = rng.normal(0, 1, 1500)
+    dd, lo, hi, p, n = r.paired(good, noise, y, n_boot=300)
+    assert dd > 0.4 and lo > 0 and p == 0.0 and n == 1500
+    res = {"H-R6-N": {"diff": 0.05, "p": 0.004, "n": 1200}, "H-R6-S": {"diff": 0.02, "p": 0.04, "n": 1200},
+           "H-R6-DG": {"diff": -0.01, "p": 0.7, "n": 1200}}
+    r.verdicts(res, False)
+    assert [res[k]["verdict"] for k in ("H-R6-N", "H-R6-S", "H-R6-DG")] == ["PASS", "INCONCLUSIVE", "FAIL"], \
+        "0.04 > 0.05/2 stops Holm after H-R6-N"
+    res = {"H-R6-N": {"diff": 0.05, "p": 0.001, "n": 900}}
+    assert r.verdicts(res, False)["H-R6-N"]["verdict"] == "INCONCLUSIVE", "power guard: 1,000 cycles"
+    entry = {k: (due, cmd) for k, _, due, cmd in sd.tests({"run_start": "2026-11-29T10:30:00+00:00"})}
+    due = entry["H-R6"][0]
+    assert not due({"run_start": "2026-11-29T10:30:00+00:00"}, datetime(2027, 1, 27, tzinfo=UTC))[0]
+    assert due({"run_start": "2026-11-29T10:30:00+00:00"}, datetime(2027, 1, 28, 11, tzinfo=UTC))[0]
+    assert not due({"run_start": "2026-11-20T17:57:21+00:00"}, datetime(2027, 3, 1, tzinfo=UTC))[0], \
+        "run 5's manifest never makes H-R6 due"
+    assert "scripts/run6_eval.py" in entry["H-R6"][1][0]
 
 
 def test_basis_has_its_own_checkpoint_and_a_disabled_condition_leaves_no_reason():
@@ -3262,7 +3388,7 @@ def test_sr_zones_follow_the_h_sr2_prereg():
         "a bucket missing a base bar (the forming one) is never read"
     assert detect_sr_zones(df.reset_index(drop=True), "4h", 4) == [], "no time index, no zones"
     assert "sr_zone" in config.DISABLED_CONDITIONS and config.CONDITION_MAX["sr_zone"] == (0.75, 0.75)
-    assert (config.SIGNAL_MAX_SCORE, config.SPOT_MAX_SCORE) == (24.25, 21.75), "disabled: no ceiling moves"
+    assert (config.SIGNAL_MAX_SCORE, config.SPOT_MAX_SCORE) == (23.25, 21.25), "disabled: no ceiling moves (run 6: S&P off)"
     rng = np.random.default_rng(5)
     f = _frame(80_000 + np.cumsum(rng.normal(0, 150, 600)))
     sig = generate_signals(f, None, None, None, mode="futures", threshold_override=5.0)
@@ -5694,7 +5820,8 @@ def test_alarm_run_saves_state_only_after_a_send_and_exits_nonzero_while_active(
 
 def _variants_json(base="HOLD", eng="HOLD", ic="HOLD", drop=None):
     import json
-    v = {"base": {"type": base}, "rel_engine_dir": {"type": eng}, "rel_ic_dir": {"type": ic}}
+    v = {"base": {"type": base}, "rel_engine_dir": {"type": eng}, "rel_ic_dir": {"type": ic},
+         "run5_sp500": {"type": base}, "sp500_flip": {"type": base}, "no_dxy_gold": {"type": base}}
     if drop:
         v.pop(drop)
     return json.dumps(v)
@@ -5734,8 +5861,9 @@ def test_ops_counts_cycles_where_a_variant_type_differs_from_base():
         c.commit()
         f = collect_db_facts(path, now)
         vd = f["variant_diff_24h"]
-        assert vd["futures"] == {"cycles": 5, "rel_engine_dir": 2, "rel_ic_dir": 1, "broken": 2}, vd
-        assert vd["spot"] == {"cycles": 1, "rel_engine_dir": 0, "rel_ic_dir": 1, "broken": 0}, vd
+        z = {"run5_sp500": 0, "sp500_flip": 0, "no_dxy_gold": 0}
+        assert vd["futures"] == {"cycles": 5, "rel_engine_dir": 2, "rel_ic_dir": 1, **z, "broken": 2}, vd
+        assert vd["spot"] == {"cycles": 1, "rel_engine_dir": 0, "rel_ic_dir": 1, **z, "broken": 0}, vd
         msgs = " | ".join(anomalies(dict(_clean_facts(), variant_diff_24h=vd)))
         assert "rusak" in msgs and "futures" in msgs, msgs
         ok = {"futures": {"cycles": 24, "rel_engine_dir": 3, "rel_ic_dir": 0, "broken": 0}}
@@ -8456,6 +8584,10 @@ if __name__ == "__main__":
     run("dashboard: read-only, local, no blank",    _before_scanner_reset(test_dashboard_reads_only_binds_locally_and_survives_a_broken_panel))
     run("basis own checkpoint, no stale reason", test_basis_has_its_own_checkpoint_and_a_disabled_condition_leaves_no_reason)
     run("S/R pruned after H-SR FAIL: 24.25/21.75", test_support_resistance_is_pruned_from_both_modes_after_h_sr_failed)
+    run("run 6 A1: S&P own checkpoint, off, 23.25/21.25", test_run6_sp500_has_its_own_checkpoint_and_is_disabled_and_ceilings_fall)
+    run("run 6 A2: no greed SELL bonus, fear leg stays", test_run6_extreme_greed_no_longer_adds_to_a_sell_and_the_fear_leg_stays)
+    run("run 6 B: variants S&P back / flip / no DXY+gold", test_run6_variants_put_sp500_back_flip_it_or_drop_dxy_and_gold)
+    run("run 6 scorer: window, Holm, scoring day", test_run6_eval_window_holm_and_its_scoring_day_entry)
     run("disabled conditions: shadow record only", test_disabled_conditions_keep_a_shadow_record_without_scoring)
     run("H-SR2: S/R zones per prereg, disabled",   test_sr_zones_follow_the_h_sr2_prereg)
     run("gold/VIX survive weekend + rollover",    test_gold_and_vix_survive_a_weekend_and_the_daily_rollover)

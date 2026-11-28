@@ -466,8 +466,9 @@ def run_cycle():
     spot_pnl, _, _ = _h.get_closed_pnl("spot")
     fut_pnl, _, _ = _h.get_closed_pnl("futures")
     # Peak-to-trough, not cumulative P&L — see trading/history.get_drawdown().
-    spot_dd, _ = _h.get_drawdown("spot")
-    fut_dd, _  = _h.get_drawdown("futures")
+    # Run-scoped since run 6: an earlier run's losses never block this run's entries.
+    spot_dd, _ = _h.get_drawdown("spot", since=_run_started_at())
+    fut_dd, _  = _h.get_drawdown("futures", since=_run_started_at())
     equity_pct = 100 + spot_pnl + fut_pnl
     max_dd = RISK_LIMITS.get("max_drawdown_pct", 15.0)
     min_eq = RISK_LIMITS.get("min_equity_pct", 50.0)

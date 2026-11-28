@@ -125,9 +125,9 @@ Fetches FinancialJuice RSS, CoinGecko API, and ForexFactory XML macro calendar. 
 **Phase 2 — `signals/` package**
 Computes indicators, scores every numbered condition in `signals/engine.py:generate_signals()`, and applies the news/macro overlay.
 
-*Spot (4H):* `analyze_spot_signal()` fetches 4H OHLCV (VWAP over 6 candles = 24H), then runs conditions via `generate_signals(..., mode='spot')`. HTF trend uses 1D + 1W EMA200 (`get_spot_htf_trend()`). Futures-only conditions (funding, L/S, OI, basis) are skipped. Threshold: `SPOT_THRESHOLD` (base 4.16 since 2026-11-20), max score: `SPOT_MAX_SCORE` (21.75).
+*Spot (4H):* `analyze_spot_signal()` fetches 4H OHLCV (VWAP over 6 candles = 24H), then runs conditions via `generate_signals(..., mode='spot')`. HTF trend uses 1D + 1W EMA200 (`get_spot_htf_trend()`). Futures-only conditions (funding, L/S, OI, basis) are skipped. Threshold: `SPOT_THRESHOLD` (base 4.06 since run 6), max score: `SPOT_MAX_SCORE` (21.25).
 
-*Futures (1H):* `analyze_futures_signal()` fetches 1H OHLCV (VWAP over 24 candles), runs all conditions via `generate_signals(..., mode='futures')`. HTF trend uses 4H + 1D EMA200 (`get_htf_trend()`). Threshold: `SIGNAL_THRESHOLD` (base 4.76 since 2026-11-20), max score: `SIGNAL_MAX_SCORE` (24.25).
+*Futures (1H):* `analyze_futures_signal()` fetches 1H OHLCV (VWAP over 24 candles), runs all conditions via `generate_signals(..., mode='futures')`. HTF trend uses 4H + 1D EMA200 (`get_htf_trend()`). Threshold: `SIGNAL_THRESHOLD` (base 4.56 since run 6), max score: `SIGNAL_MAX_SCORE` (23.25).
 
 Both use `ThreadPoolExecutor` to fetch market data in parallel. Spot skips funding rate, L/S ratio, and open interest fetches entirely.
 
@@ -177,7 +177,7 @@ Thresholds are derived as a **fraction of that ceiling**, not absolute numbers, 
 
 Every condition also emits `signal['_contributions'][name] = (buy_delta, sell_delta)` via a read-only checkpoint. `scripts/condition_ic.py` correlates those against forward returns; `backtest.py --disable` ablates them.
 
-A **disabled** condition scores (0, 0), but `_mark()` records what it *would* have added in `signal['_disabled_contributions']`, persisted as `cycle_log.disabled_contributions`. So a pruned or not-yet-tested condition keeps a live record. `condition_ic.py --include-disabled` scores it from that record. Today `DISABLED_CONDITIONS` holds `basis`, `taker`, `support_resistance` (H-SR FAILED) and `sr_zone` (built disabled, H-SR2 FAILED), so the ceilings are futures 24.25 and spot 21.75.
+A **disabled** condition scores (0, 0), but `_mark()` records what it *would* have added in `signal['_disabled_contributions']`, persisted as `cycle_log.disabled_contributions`. So a pruned or not-yet-tested condition keeps a live record. `condition_ic.py --include-disabled` scores it from that record. Today `DISABLED_CONDITIONS` holds `basis`, `taker`, `support_resistance` (H-SR FAILED), `sr_zone` (built disabled, H-SR2 FAILED) and, since run 6, `sp500` (own checkpoint; H-MK WRONG-WAY), so the ceilings are futures 23.25 and spot 21.25.
 
 ### Threshold layering — do not re-floor in the engine
 

@@ -144,8 +144,9 @@ CONDITION_MAX = {
     "bollinger":               (1.00, 1.00),
     "htf":                     (2.00, 2.00),
     "obv":                     (0.75, 0.75),
-    # funding, L/S, DXY, S&P, stablecoin, BTC.D (+ OI on futures)
-    "market_structure":        (3.00, 4.75),
+    # funding, L/S, DXY, stablecoin, BTC.D (+ OI on futures). S&P left it in run 6.
+    "market_structure":        (2.50, 3.75),
+    "sp500":                   (0.50, 1.00),   # run 6: own checkpoint, disabled (H-MK WRONG-WAY)
     "basis":                   (0.00, 0.50),
     "stoch_rsi":               (1.25, 1.25),
     "support_resistance":      (0.75, 0.75),
@@ -208,7 +209,12 @@ CONDITION_MAX = {
 #
 # sr_zone (H-SR2, 2026-11-20-sr-zone-prereg.md) is disabled from its first commit: recorded in
 # cycle_log.disabled_contributions, never scored, until its pre-registered test passes.
-DISABLED_CONDITIONS = frozenset({"basis", "taker", "support_resistance", "sr_zone"})
+#
+# 2026-11-28, run 6: sp500 OFF (prereg 2026-11-28-run6-engine, A1). H-MK found the S&P 500
+# condition WRONG-WAY, with IC -0.035 in 2018-22 and -0.062 in 2023-26. A falling S&P comes
+# before a better BTC day. Its own checkpoint keeps a live record. The ceilings fall by its
+# weight: futures 24.25 -> 23.25, spot 21.75 -> 21.25.
+DISABLED_CONDITIONS = frozenset({"basis", "taker", "support_resistance", "sr_zone", "sp500"})
 
 # Engine veto gates switched off per mode (names from signals/engine._VETO_GATES).
 # `generate_signals(gates_disabled=None)` reads this, so the live bot, the variants and

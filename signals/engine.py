@@ -388,17 +388,8 @@ def generate_signals(df, htf=None, market_structure=None, sr=None, mode='futures
             sell_conditions += 0.5
             signal['reasons'].append(f"✗ DXY RISING ({dxy.get('change_pct', 0):+.2f}%) — strong USD")
 
-    # 10 — S&P 500 trend (0.5 for spot: BTC-SPX correlation weakens in crypto-driven cycles)
+    # 10 — S&P 500: scored after the market_structure checkpoint, under its own (run 6).
     if market_structure:
-        sp500 = market_structure.get('sp500', {})
-        sp500_weight = 0.5 if mode == 'spot' else 1.0
-        if sp500.get('bias') == 'BULLISH':
-            buy_conditions += sp500_weight
-            signal['reasons'].append(f"✓ S&P500 RISING ({sp500.get('change_pct',0):+.2f}%) — risk-on")
-        elif sp500.get('bias') == 'BEARISH':
-            sell_conditions += sp500_weight
-            signal['reasons'].append(f"✗ S&P500 FALLING ({sp500.get('change_pct',0):+.2f}%) — risk-off")
-
         # 11 — Stablecoin supply
         stable = market_structure.get('stablecoin', {})
         if stable.get('bias') == 'BULLISH':
@@ -428,6 +419,20 @@ def generate_signals(df, htf=None, market_structure=None, sr=None, mode='futures
                 signal['reasons'].append(f"✗ Open Interest FALLING ({oi.get('change_pct',0):+.2f}%) — positions closing")
 
     _mark('market_structure')
+
+    # 10 — S&P 500 trend (0.5 for spot). Its own checkpoint since run 6 (prereg
+    # 2026-11-28-run6-engine): H-MK found it WRONG-WAY (a falling S&P comes before a better
+    # BTC day), so it is in DISABLED_CONDITIONS and only keeps a live record.
+    if market_structure:
+        sp500 = market_structure.get('sp500', {})
+        sp500_weight = 0.5 if mode == 'spot' else 1.0
+        if sp500.get('bias') == 'BULLISH':
+            buy_conditions += sp500_weight
+            signal['reasons'].append(f"✓ S&P500 RISING ({sp500.get('change_pct',0):+.2f}%) — risk-on")
+        elif sp500.get('bias') == 'BEARISH':
+            sell_conditions += sp500_weight
+            signal['reasons'].append(f"✗ S&P500 FALLING ({sp500.get('change_pct',0):+.2f}%) — risk-off")
+    _mark('sp500')
 
     # 14 — Futures basis (futures only). Its own checkpoint, so it can be disabled
     # without touching the rest of market structure.
@@ -1086,10 +1091,9 @@ def integrate_news_with_signal(signal, news_data, htf=None):
         enhanced['strength'] += 1.5
         enhanced['reasons'].append(f"🔴 EXTREME FEAR ({fng_val}) — contrarian BUY confirmed")
         fng_applied = True
-    elif fng_val >= 80 and stype == 'SELL':
-        enhanced['strength'] += 1.5
-        enhanced['reasons'].append(f"🟢 EXTREME GREED ({fng_val}) — contrarian SELL confirmed")
-        fng_applied = True
+    # No contrarian SELL bonus at F&G >= 80 since run 6 (prereg 2026-11-28-run6-engine, A2):
+    # H-FG2 found greed before BETTER returns (>= 80: +2.20 pp, descriptive), so it bet the
+    # wrong way, on the same evidence that removed the >= 70 BUY penalty.
     # No penalty on a BUY in greed (F&G >= 70) since 2026-11-19: H-FG2 FAILed, greed days
     # came before +0.69 pp BETTER 72 h returns (CI above 0, both halves), so the -0.5 bet the
     # wrong way (2026-11-19-macro-fng-results.md). The fear leg stays: H-FG1 was
