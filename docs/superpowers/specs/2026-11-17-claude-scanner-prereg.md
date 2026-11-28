@@ -302,3 +302,10 @@ with no model asked:
 
 **Unchanged:** the statistic (`excess` at 24h against the universe mean), the criteria, the
 JSON reply contract, the universe and the random arm.
+
+## Addendum 2026-11-28c: superseded for v3 by H-MA
+
+For v3 cycles, H-SC is replaced by H-MA (`2026-11-28-multiarm-scanner-prereg.md`). There,
+claude_low is this prereg's arm, now Opus 5.5 again, and it is scored alongside three other
+configurations under a Holm correction. Under the owner's no-budget-cap decision the Sonnet
+switch of addendum 2026-11-28 is reverted. No Sonnet cycle was ever in a scored window.

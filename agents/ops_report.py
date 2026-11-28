@@ -283,8 +283,12 @@ def collect_host_facts(root, now, run=_run):
             "backup_due": _backup_due(now)}
 
 
-SCANNER_ARMS = (("murni", "scanner.db"), ("gemini", "scanner_gemini.db"),
-                ("gemini_uji", "scanner_gemini_trial.db"), ("acak", "scanner_random.db"))
+SCANNER_ARMS = (("claude_low", "scanner.db"), ("claude_high", "scanner_claude_high.db"),
+                ("gemini_low", "scanner_gemini.db"), ("gemini_high", "scanner_gemini_high.db"),
+                ("acak", "scanner_random.db"),
+                ("claude_low_uji", "scanner_trial.db"), ("claude_high_uji", "scanner_claude_high_trial.db"),
+                ("gemini_low_uji", "scanner_gemini_trial.db"), ("gemini_high_uji", "scanner_gemini_high_trial.db"),
+                ("acak_uji", "scanner_random_trial.db"))
 MAX_SCANNER_ERROR_SHARE = 0.20  # H-SC/H-SC3 turn INCONCLUSIVE above this share of errored cycles
 
 
@@ -292,12 +296,13 @@ def collect_scanner_facts(root, now):
     """Per deployed scanner arm: cycles, errors and LONG/SHORT picks in 24h, and each demo
     book's realised balance, open and 24h-closed positions. Read-only; a broken arm is
     {'error': ...}, never raised."""
-    from agents.scanner import BOOKS, book_account
+    from agents.scanner import BOOKS, active_db_names, book_account
     since = (now - timedelta(hours=24)).isoformat()
+    active = active_db_names(now.isoformat())
     out = {}
     for arm, name in SCANNER_ARMS:
         path = Path(root) / "data" / name
-        if not path.exists():
+        if name not in active or not path.exists():   # only the databases the cron writes now
             continue
         try:
             con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
@@ -465,8 +470,10 @@ def _capped(lines, cap=MAX_POSITION_LINES):
 _OUT_WORD = {"WIN": "untung", "LOSS": "rugi", "MACRO_CLOSE": "tutup jelang berita", "FLIP": "berbalik",
              "TIME_EXIT": "batas waktu", "VOL_EXIT": "pasar liar", "FUNDING_EXIT": "funding mahal",
              "BREAKER_CLOSE": "pengaman"}
-_ARM_NAME = {"murni": "Claude", "gemini": "Gemini", "gemini_uji": "Gem uji", "acak": "acak",
-             "hybrid": "engine"}
+_ARM_NAME = {"claude_low": "Cl low", "claude_high": "Cl high", "gemini_low": "Gem low",
+             "gemini_high": "Gem high", "acak": "acak", "claude_low_uji": "Cl low*",
+             "claude_high_uji": "Cl high*", "gemini_low_uji": "Gem low*", "gemini_high_uji": "Gem hi*",
+             "acak_uji": "acak*", "hybrid": "engine"}   # * = uji coba (trial)
 
 
 def render(f, anoms, summary=None, source=None):
@@ -510,9 +517,9 @@ def render(f, anoms, summary=None, source=None):
             cell = lambda b: (_usd(a["books"][b]["balance"]) if not a.get("error") else "–").rjust(11)
             rows.append(f"{_ARM_NAME.get(arm, arm):8}{cell('futures')}{cell('spot')}")
         lines.append("<pre>" + "\n".join(rows) + "</pre>")
-        if "murni" in live and "acak" in live:
-            gap = lambda b: live["murni"]["books"][b]["balance"] - live["acak"]["books"][b]["balance"]
-            lines.append(f"Claude murni vs acak: futures {_usd(gap('futures'), sign=True)} · "
+        if "claude_low" in live and "acak" in live:
+            gap = lambda b: live["claude_low"]["books"][b]["balance"] - live["acak"]["books"][b]["balance"]
+            lines.append(f"Claude low vs acak: futures {_usd(gap('futures'), sign=True)} · "
                          f"spot {_usd(gap('spot'), sign=True)}")
         errs = [f"{_ARM_NAME.get(k, k)} {a['errors_24h']}/{a['cycles_24h']}" for k, a in live.items() if a["errors_24h"]]
         if errs:

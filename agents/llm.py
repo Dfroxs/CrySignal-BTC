@@ -79,7 +79,7 @@ def _model(provider, model):
     return model or os.getenv(f"LLM_MODEL_{provider.upper()}") or DEFAULT_MODELS[provider]
 
 
-def _ask_anthropic(prompt, system, model, max_tokens, client):
+def _ask_anthropic(prompt, system, model, max_tokens, client, effort=None):
     if client is None:
         if not os.getenv("ANTHROPIC_API_KEY"):
             raise LLMError("ANTHROPIC_API_KEY is not set")
@@ -89,7 +89,7 @@ def _ask_anthropic(prompt, system, model, max_tokens, client):
                   messages=[{"role": "user", "content": prompt}])
     if not model.startswith("claude-haiku"):
         # Thinking cannot be disabled on Opus 5.5; low effort keeps a summary cheap.
-        kwargs["output_config"] = {"effort": "low"}
+        kwargs["output_config"] = {"effort": effort or "low"}
         # A declined request is re-run server-side on Anthropic's recommended model.
         kwargs["betas"] = ["server-side-fallback-2026-07-01"]
         kwargs["fallbacks"] = "default"
@@ -107,7 +107,7 @@ def _ask_anthropic(prompt, system, model, max_tokens, client):
                     resp.usage.output_tokens)
 
 
-def _ask_deepseek(prompt, system, model, max_tokens, client):
+def _ask_deepseek(prompt, system, model, max_tokens, client, effort=None):
     if client is None:
         key = os.getenv("DEEPSEEK_API_KEY")
         if not key:
@@ -133,7 +133,7 @@ def _ask_deepseek(prompt, system, model, max_tokens, client):
                     getattr(u, "completion_tokens", 0))
 
 
-def _ask_gemini(prompt, system, model, max_tokens, client):
+def _ask_gemini(prompt, system, model, max_tokens, client, effort=None):
     if client is None:
         key = os.getenv("GEMINI_API_KEY")
         if not key:
@@ -145,7 +145,7 @@ def _ask_gemini(prompt, system, model, max_tokens, client):
     # `low` is the lowest thinking level gemini-3.8-flash accepts (it rejects `minimal`).
     config = types.GenerateContentConfig(
         system_instruction=system or None, max_output_tokens=max_tokens,
-        thinking_config=types.ThinkingConfig(thinking_level=GEMINI_THINKING))
+        thinking_config=types.ThinkingConfig(thinking_level=effort or GEMINI_THINKING))
     try:
         resp = client.models.generate_content(model=model, contents=prompt, config=config)
     except Exception as exc:
@@ -169,9 +169,11 @@ GEMINI_THINKING = os.getenv("GEMINI_THINKING_LEVEL", "low")
 _ADAPTERS = {"anthropic": _ask_anthropic, "deepseek": _ask_deepseek, "gemini": _ask_gemini}
 
 
-def ask(prompt, system=None, provider=None, model=None, max_tokens=4000, client=None):
-    """Send one prompt; return an LLMReply or raise LLMError. `client` is for tests."""
+def ask(prompt, system=None, provider=None, model=None, max_tokens=4000, client=None, effort=None):
+    """Send one prompt; return an LLMReply or raise LLMError. `client` is for tests.
+    `effort`: Claude's output_config effort / Gemini's thinking_level (None = low; DeepSeek
+    ignores it)."""
     provider = (provider or os.getenv("LLM_PROVIDER") or "anthropic").lower()
     if provider not in _ADAPTERS:
         raise LLMError(f"unknown LLM provider {provider!r}")
-    return _ADAPTERS[provider](prompt, system, _model(provider, model), max_tokens, client)
+    return _ADAPTERS[provider](prompt, system, _model(provider, model), max_tokens, client, effort)

@@ -2,6 +2,18 @@
 
 **Rewritten 2026-10-09, when run 3 started. Read this first when you come back.**
 
+**2026-11-28: multi-arm scanner H-MA** (prereg `2026-11-28-multiarm-scanner-prereg.md`).
+- **Arms:** four AI arms (Claude Opus 5.5 low and high, Gemini 3.8 Flash low and high) plus
+  random. They supersede H-SC, H-SC3 and H-SC4.
+- **Phase 0 trial:** `ARMS_FROM` is None, so every arm writes to `<db>_trial.db`.
+- **After ≥ 24 trial cycles per arm,** read health only (errors ≤ 5%, latency median
+  ≤ 60 s and max ≤ 300 s). Do not look at returns.
+  - **Pass:** set `ARMS_FROM` and `WINDOW_FROM` to the next 00:00 UTC, with an addendum
+    written before it.
+  - **An arm fails:** drop it in an addendum.
+- **Cost:** no cap (owner), so measure and report it.
+- **VPS:** the `SCANNER_MODEL` line in `.env` is now ignored, and the owner can delete it.
+
 **2026-11-28: scanner prompt v3** (H-SC addendum 2026-11-28b).
 - **What it adds:** the trade rules, open positions, HTF, derivative changes, a market
   line, and a macro line.
