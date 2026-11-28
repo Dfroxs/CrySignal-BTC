@@ -7080,6 +7080,54 @@ def test_multiarm_holm_and_bootstrap_p_follow_the_prereg():
     assert ma.CONSENSUS == ("claude_high", "gemini_high") and ma.MIN_DAYS == 90 and ma.MIN_PICKS == 300
 
 
+def test_exit_rules_mechanics_and_verdicts_follow_the_hex_prereg():
+    """H-EX (prereg 2026-11-28-exit-rules): fills at the level, stop before target in one bar,
+    a trailing stop that only tightens at the close, the time exit, both directions, cost,
+    and the discovery / confirmation rules."""
+    import numpy as np
+    import pandas as pd
+    import scripts.exit_rules_eval as x
+    c = np.array([100.0] * 20); h = c + 0.5; l = c - 0.5; o = c.copy()
+    h2, l2 = h.copy(), l.copy(); h2[3], l2[3] = 120, 80           # bar 3 touches both levels
+    net, out, hrs = x.simulate(o, h2, l2, c, 1, 1, 5.0, (1.5, 3.0, None, 10))
+    assert (out, hrs) == ("STOP", 2) and abs(net - (-7.5 - x.COST_PP)) < 1e-9, "both touched = stop, at its level"
+    h3 = h.copy(); h3[4] = 116
+    net, out, hrs = x.simulate(o, h3, l, c, 1, 1, 5.0, (1.5, 3.0, None, 10))
+    assert out == "TARGET" and abs(net - (15 - x.COST_PP)) < 1e-9
+    net, out, hrs = x.simulate(o, h, l, c, 1, -1, 5.0, (None, None, None, 10))
+    assert (out, hrs) == ("TIME", 10) and abs(net + x.COST_PP) < 1e-9, "a flat path pays only the cost"
+    up = np.array([100, 100, 104, 108, 112, 109, 104, 100, 96, 90] + [90] * 10, float)
+    net, out, hrs = x.simulate(up, up + 0.1, up - 0.1, up, 1, 1, 4.0, (1.5, None, 1.5, 15))
+    # best close 112 at bar 4 -> trail 106 from bar 5; bar 6 low 103.9 hits it at 106
+    assert (out, hrs) == ("TRAIL", 5) and abs(net - (6 - x.COST_PP)) < 1e-9, (out, hrs, net)
+    assert x.simulate(up, up, up, up, 15, 1, 4.0, (1.5, None, 1.5, 15)) is None, "no exit inside the data"
+    idx = pd.date_range("2024-01-01 00:00", periods=24 * 5, freq="h")
+    df = pd.DataFrame({"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0}, index=idx)
+    t = x.trades(df, "2024-01-02 00:00", "2024-01-04 23:00")
+    e0 = t[t.rule == "E0"]
+    assert set(e0.entry.dt.hour) == {0, 8, 16} and set(e0.side) == {"LONG", "SHORT"}
+    assert e0.entry.min() == pd.Timestamp("2024-01-02 00:00"), "entry at the close of the 00:00 bar"
+    assert t[t.rule == "E5"].empty and t.attrs["dropped"] > 0, "a 168h hold cannot exit inside 3 days"
+    assert len(e0) == 2 * len(e0.entry.unique()) and e0.entry.max() <= pd.Timestamp("2024-01-03 23:00"), \
+        "a 24h trade must exit by the period's last bar"
+    a = x.atr_unit(df.high.to_numpy(), df.low.to_numpy(), df.close.to_numpy(), 20)
+    assert abs(a - 2.0 * x.SCALE) < 1e-9, "ATR(14) of 2.0 range bars, x sqrt 24"
+    mk = lambda net: pd.DataFrame({"rule": list(x.RULES) * 2, "net": [net] * 12, "side": ["LONG"] * 12,
+                                   "outcome": ["TIME"] * 12, "hours": [24] * 12,
+                                   "entry": pd.Timestamp("2024-03-01")})
+    cells = {(cn, y): mk(0.1 if i < 12 else -0.1) for i, (cn, y) in enumerate(x.DISCOVERY)}
+    d = x.discovery(cells)
+    assert d["verdict"] == "SELECTED" and all(r["positive_cells"] == 12 for r in d["rules"].values())
+    cells = {(cn, y): mk(0.1 if i < 11 else -0.1) for i, (cn, y) in enumerate(x.DISCOVERY)}
+    assert x.discovery(cells)["verdict"] == "FAIL", "11 of 18 positive cells is not enough"
+    days = pd.date_range("2026-01-01", periods=60)
+    conf = {cn: pd.DataFrame({"rule": "E4", "net": 0.3, "entry": days, "side": "LONG", "outcome": "TIME",
+                              "hours": 24}) for cn in x.COINS}
+    assert x.confirmation(conf, "E4")["verdict"] == "PASS"
+    conf = {cn: v.assign(net=0.3 if i < 5 else -0.1) for i, (cn, v) in enumerate(conf.items())}
+    assert x.confirmation(conf, "E4")["verdict"] == "FAIL", "5 of 9 positive coins is not enough"
+
+
 def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures():
     import json
     import os
@@ -8283,6 +8331,7 @@ if __name__ == "__main__":
     run("gemini adapter: thinking billed, 2027 price", test_llm_gemini_adapter_counts_thinking_as_output_and_prices_by_date)
     run("H-MA four arms: one prompt, trial first",  test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from)
     run("H-MA scorer: bootstrap p, Holm, eligibility", test_multiarm_holm_and_bootstrap_p_follow_the_prereg)
+    run("H-EX exit rules: mechanics and verdicts",   test_exit_rules_mechanics_and_verdicts_follow_the_hex_prereg)
     run("H-SC4 consensus: same bar/coin/side, verdict", test_scanner_eval_consensus_is_same_bar_coin_and_side_and_its_verdict_needs_both_criteria)
     run("prompt v3: market, macro, open positions",  test_scanner_v3_market_macro_and_open_positions_reach_the_prompt)
     run("random arm: count-matched, seeded, no model", test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures)
