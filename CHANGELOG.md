@@ -4,6 +4,45 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — AI cost cut: scanner to Sonnet 5.5 (windows restart 11-29), exit shadow to Haiku 4.5
+
+Owner, after the API usage limit stopped both Claude scanner arms from 14:00 to 16:00 UTC:
+"ingin saya hemat lagi". VPS spend was about $0.58 a day:
+- scanner pure, about $0.19 a day;
+- scanner hybrid, about $0.24 a day;
+- exit shadow, about $0.09 a day;
+- entry shadow, about $0.05 a day.
+
+**Scanner:**
+- Model `claude-opus-5-5` → `claude-sonnet-5-5`, for both arms (`DEFAULT_MODEL`, plus
+  `SCANNER_MODEL` in the VPS `.env`).
+- A new model is a new test, so `WINDOW_FROM` moves to 2026-11-29 00:00 UTC. That boundary
+  covers H-SC, H-SC2 and H-SCD, plus all six books, which start again at $1,000.
+- The 8 days of Opus v2 cycles are kept and never scored.
+- Addenda were written in all three scanner preregs before any Sonnet figure existed.
+- **Earliest scoring:** H-SC2 about 2027-01-28, H-SC about 2027-02-27.
+
+**Exit shadow:**
+- Claude's exit opinions use `claude-haiku-4-5` (`agents.exit_shadow.EXIT_MODELS`,
+  overridable with `EXIT_SHADOW_MODEL`). No running test scores them; H-X closed
+  INCONCLUSIVE in run 3.
+- Live only from the next bot restart. The restart changes no signal, gate or exit, so it
+  does not end the H-VG window.
+
+**Not changed:** the entry shadow (H-VG scores Opus until 2027-02-15), the flip shadow, and
+the Q&A bot (already Sonnet).
+
+**Expected:** about $17 a month → about $9.5.
+
+**Tests:**
+- `test_exit_shadow_asks_claude_on_haiku_and_leaves_the_entry_shadow_on_its_model` (new);
+- the scanner reset test moved to the new boundary and also checks `DEFAULT_MODEL`.
+
+**Unrelated, found on this run:** `test_resting_orders_fill_at_their_level_between_checks`
+fails on `develop` without these changes too. It is not fixed here.
+
+---
+
 ## 2026-11-21 — docs: README and CLAUDE.md brought up to date
 
 **README** was months stale: it still listed 19 conditions, the ceilings 22.25 / 18.75 and

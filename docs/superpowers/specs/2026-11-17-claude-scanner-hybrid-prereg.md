@@ -62,3 +62,11 @@ With the run-5 reset, H-SC2 counts only cycles of both arms with `bar_close >=
 2026-11-21T00:00:00+00:00` (`agents.scanner.WINDOW_FROM`). It needs 60 paired days from
 there. The hybrid books restart at $1,000 the same way as the pure ones (see the H-SC
 prereg's addendum of this date). Nothing on the window had been computed. Criteria unchanged.
+
+## Addendum 2026-11-28: model to Sonnet 5.5, window restarts at 2026-11-29 00:00 UTC (owner)
+
+Both arms change model together (`SCANNER_MODEL`), so pure and hybrid still share coins,
+bars, model and output format: `claude-sonnet-5-5`, effort low. H-SC2 counts only cycles of
+both arms with `bar_close >= 2026-11-29T00:00:00+00:00` and needs 60 paired days from there.
+The Opus cycles before it are never scored. See the H-SC prereg's addendum of this date.
+Nothing on the window had been computed. Criteria unchanged.
