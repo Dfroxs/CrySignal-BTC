@@ -4,6 +4,28 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — prereg: run-6 engine changes (H-R6)
+
+`docs/superpowers/specs/2026-11-28-run6-engine-prereg.md`, written before any run-6 cycle.
+
+**Part A (design decisions, base engine):**
+- **A1:** S&P moves to its own `sp500` checkpoint and is disabled (H-MK WRONG-WAY).
+  Ceilings become 23.25 / 21.25.
+- **A2:** the F&G ≥ 80 SELL +1.5 bonus is removed (H-FG2: greed comes before better returns).
+- **A3:** DXY and gold are unchanged.
+
+**Part B (live variants on run 6, Holm over 3 tests):**
+- `run5_sp500` (H-R6-N);
+- `sp500_flip` (H-R6-S);
+- `no_dxy_gold` (H-R6-DG).
+
+Scored on 60 days of run-6 futures cycles, like H-VR.
+
+**Earliest clean start:** 2027-02-18 18:00 UTC, after H-VG. Nothing is built or deployed
+yet. The instrument is listed in the prereg, to be built test-first before run 6.
+
+---
+
 ## 2026-11-28 — results: H-F4, basis and funding after August INCONCLUSIVE (pooled IC ≈ 0; BTC flips sign)
 
 This replicates H-F's z168 IC on fresh data: 2026-08-30 to 11-26, six perps. The prereg and
