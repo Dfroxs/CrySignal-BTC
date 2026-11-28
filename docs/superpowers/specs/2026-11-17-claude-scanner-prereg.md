@@ -252,3 +252,53 @@ The owner asked to cut the API cost. Written before any Sonnet cycle exists.
 - **Expected cost:** about $0.22 a day for both arms, against about $0.43 on Opus (Opus figures
   measured from `cost_usd`; the Sonnet figure is the price ratio).
 - **Unchanged:** prompt v2, statistic, criteria, the random arm's dealing, and the universe.
+
+## Addendum 2026-11-28b: prompt v3 (owner: "kerjakan prompt v3")
+
+Owner, after an input audit: the model never saw how its picks are traded, its own open
+positions, or anything beyond 1h bars. Written before any v3 cycle exists. Per this prereg,
+a new prompt is a new test.
+
+**What v3 adds to v2.** Every field is numeric or a fixed label, with no free text from any
+feed.
+- **The books' rules, in the system prompt:**
+  - the stop and target distances;
+  - the 24h cap, a bar touching both levels counting as the stop;
+  - size 10% of equity, no leverage;
+  - costs 0.20% futures and 0.30% spot;
+  - one position per coin per book;
+  - correlated coins act as one bet.
+
+  The goal is now stated as "positions that make money after costs". NONE is still normal.
+- **Per coin:**
+  - `stop_pct` and `target_pct`, the book's own levels;
+  - `close_vs_ema200_4h_pct`, `close_vs_ema50_1d_pct`, `close_vs_ema200_1d_pct` and
+    `ret_30d_pct`, on CLOSED 4h and daily perp bars;
+  - `funding_avg_24h_pct`, the mean of the last 3 settlements;
+  - `oi_change_4h_pct`;
+  - `ls_change_24h`;
+  - `taker_ratio_24h`.
+- **MARKET line:** the BTC bot's newest futures `cycle_log` row. It is read only if stored
+  between 2h before the bar close and the decision. A failed fetch (level 0) is null. The
+  fields are fear_greed, btc_dom_pct, stablecoin_mcap_b, dxy/sp500/vix/gold daily change
+  and the vix level.
+- **MACRO line:** hours from the bar close to the next pending high-impact release, and how
+  many fall within 24h. The source is `data/macro_events.csv`, read as UTC.
+- **OPEN POSITIONS:** the arm's own open book positions (carried ones too), with hours held
+  and P&L at the bar close before costs. Each arm sees only its own books.
+
+**Measured before deploy** in a read-only dry run on the VPS at the 2026-11-28 20:00 bar,
+with no model asked:
+- 0 null fields across 9 coins × 25 columns, and the market line complete;
+- 8 open positions listed;
+- the table at 2,257 characters and the system prompt at 2,577.
+
+**Window:**
+- H-SC, H-SC3 and H-SC4 count only cycles whose context says `"prompt": "v3"`
+  (`scanner_eval.load` filters on `PROMPT_VERSION`). v2 cycles stay and are never scored.
+- The start bar of the v3 windows is fixed in the multi-arm prereg that follows. It is
+  written before any v3 cycle could be scored, and the earliest scoring date is about 90
+  days away.
+
+**Unchanged:** the statistic (`excess` at 24h against the universe mean), the criteria, the
+JSON reply contract, the universe and the random arm.

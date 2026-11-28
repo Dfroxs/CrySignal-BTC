@@ -49,24 +49,41 @@ GEMINI_TRIAL_DB_PATH = ROOT / "data" / "scanner_gemini_trial.db"   # phase 0, ne
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"     # prereg 2026-11-28 (H-SC3/H-SC4)
 USAGE_PATH = ROOT / "data" / "llm_usage.jsonl"
 
-PROMPT_VERSION = "v2"   # 2026-11-18: table input, picks-only reply (H-SC addendum); v1 = JSON both ways
+PROMPT_VERSION = "v3"   # 2026-11-28: v2 + HTF, derivative changes, market, macro, open positions,
+                        # the books' rules and a profit goal (H-SC addendum 2026-11-28b)
 SYSTEM = (
     "You are a crypto futures scanner. Once an hour you receive numbers only for a fixed "
     "set of Binance USD-M perpetuals (all quoted in USDT), measured on the 1h bar that has "
     "just closed, as a CSV table with one row per coin. For EACH coin decide LONG, SHORT or "
-    "NONE for a trade held about 24 hours. NONE is a normal answer; pick only where you "
-    "expect the coin to beat a random coin taken in the same direction. Columns: ret_*_pct "
-    "are close-to-close returns; close_vs_ema*_pct is (close - EMA) / EMA x 100; "
-    "range_pos_24h is 0 at the 24h low and 1 at the 24h high; vol_ratio is the last bar's "
-    "volume over its 24h mean; funding_pct is the last funding rate in percent; basis_pct is "
-    "(mark - index) / index x 100; oi_change_24h_pct is the open-interest change; ls_ratio "
-    "is the global long/short account ratio; taker_ratio is taker buy over sell volume; "
-    "ret_24h_vs_universe_pct is the coin's 24h return minus the mean of all coins. null is a "
-    "value that could not be fetched; a coin missing from the table could not be fetched at "
-    "all and must not be picked. Reply with ONLY a JSON object holding just the coins you "
-    'pick LONG or SHORT: {"ETH": {"side": "LONG" or "SHORT", "confidence": integer 0-100, '
-    '"reason": "at most 25 words, in Indonesian"}, ...}. Every coin you leave out is NONE; '
-    "{} means NONE for all of them."
+    "NONE for a trade held up to 24 hours. Your goal is positions that make money after "
+    "costs; NONE is a normal answer. "
+    "HOW A PICK IS TRADED: every LONG or SHORT opens one position in that coin in two demo "
+    "books of 1,000 USD each: futures (LONG and SHORT, 0.20% round-trip cost) and spot "
+    "(LONG only, 0.30%). Each position is 10% of the book's realised equity, no leverage. "
+    "Its stop sits stop_pct and its target target_pct from the entry (both in the row); it "
+    "is closed at the stop, at the target, or 24h after entry, whichever comes first, and "
+    "a bar that touches both counts as the stop. A coin already open in a book cannot be "
+    "opened again there until it closes; your open positions are listed. Different coins "
+    "often move together, so several picks in one direction act like one larger bet. "
+    "COLUMNS: ret_*_pct are close-to-close returns (1h bars; ret_30d_pct from daily bars); "
+    "close_vs_ema*_pct is (close - EMA) / EMA x 100 on 1h bars, and the _4h / _1d suffixes "
+    "on 4h and daily bars; range_pos_24h is 0 at the 24h low and 1 at the 24h high; "
+    "vol_ratio is the last bar's volume over its 24h mean; atr_pct is the 1h ATR in percent; "
+    "funding_pct is the current funding rate in percent and funding_avg_24h_pct the mean of "
+    "the last 3 settlements; basis_pct is (mark - index) / index x 100; "
+    "oi_change_4h_pct / oi_change_24h_pct are open-interest changes; ls_ratio is the global "
+    "long/short account ratio and ls_change_24h its change over 24h; taker_ratio is taker "
+    "buy over sell volume in the last hour and taker_ratio_24h its 24h mean; "
+    "ret_24h_vs_universe_pct is the coin's 24h return minus the mean of all coins. "
+    "MARKET line: fear_greed (0-100), btc_dom_pct, stablecoin_mcap_b (USD billions), vix, "
+    "and *_change_pct = the last daily close against the one before (US markets; stale on "
+    "weekends). MACRO line: hours_to_next_high_event is the time to the next high-impact "
+    "economic release on the calendar, high_events_next_24h how many fall within 24h. "
+    "null is a value that could not be fetched; a coin missing from the table could not be "
+    "fetched at all and must not be picked. Reply with ONLY a JSON object holding just the "
+    'coins you pick LONG or SHORT: {"ETH": {"side": "LONG" or "SHORT", "confidence": '
+    'integer 0-100, "reason": "at most 25 words, in Indonesian"}, ...}. Every coin you leave '
+    "out is NONE; {} means NONE for all of them."
 )
 
 
@@ -80,11 +97,38 @@ def _get(path, params=None, session=None):
     return r.json()
 
 
-def _closed_klines(rows, now_ms):
+def _closed_klines(rows, now_ms, bar_ms=BAR_MS):
     """[(open_ms, o, h, l, c, v)] with the bar still forming dropped."""
     out = [(int(k[0]), float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5]))
            for k in rows]
-    return [k for k in out if k[0] + BAR_MS <= now_ms]
+    return [k for k in out if k[0] + bar_ms <= now_ms]
+
+
+HTF = (("4h", 4 * BAR_MS), ("1d", 24 * BAR_MS))   # prompt v3
+
+
+def htf_features(sym, now_ms, get=_get):
+    """Prompt v3: trend on CLOSED 4h and daily bars. A field without 200 bars is None."""
+    out = {"close_vs_ema200_4h_pct": None, "close_vs_ema50_1d_pct": None,
+           "close_vs_ema200_1d_pct": None, "ret_30d_pct": None}
+    for tf, ms in HTF:
+        try:
+            c = np.array([k[4] for k in _closed_klines(
+                get("/fapi/v1/klines", {"symbol": sym, "interval": tf, "limit": 500}), now_ms, ms)])
+        except Exception as exc:  # noqa: BLE001 - a missing HTF field is data
+            logger.warning("%s %s klines: %s", sym, tf, exc)
+            continue
+        pct = lambda e: _num((c[-1] - e) / e * 100)
+        if tf == "4h" and len(c) >= 200:
+            out["close_vs_ema200_4h_pct"] = pct(_ema(c, 200))
+        if tf == "1d":
+            if len(c) >= 50:
+                out["close_vs_ema50_1d_pct"] = pct(_ema(c, 50))
+            if len(c) >= 200:
+                out["close_vs_ema200_1d_pct"] = pct(_ema(c, 200))
+            if len(c) > 30:
+                out["ret_30d_pct"] = _num((c[-1] / c[-31] - 1) * 100)
+    return out
 
 
 def _num(v, nd=4):
@@ -137,21 +181,38 @@ def fetch_coin(coin, premium, now_ms, get=_get):
     f["funding_pct"] = _num(float(p["lastFundingRate"]) * 100, 5) if "lastFundingRate" in p else None
     mark, idx = _num(p.get("markPrice"), 8), _num(p.get("indexPrice"), 8)
     f["basis_pct"] = _num((mark - idx) / idx * 100) if mark and idx else None
+    try:   # prompt v3: the mean of the last 3 settlements (24h at 8h funding)
+        rates = [float(r["fundingRate"]) for r in get("/fapi/v1/fundingRate", {"symbol": sym, "limit": 3})]
+        f["funding_avg_24h_pct"] = _num(float(np.mean(rates)) * 100, 5) if rates else None
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("%s funding history: %s", sym, exc)
+        f["funding_avg_24h_pct"] = None
     for key, path, field in (("oi_change_24h_pct", "/futures/data/openInterestHist", None),
                              ("ls_ratio", "/futures/data/globalLongShortAccountRatio",
                               "longShortRatio"),
                              ("taker_ratio", "/futures/data/takerlongshortRatio",
                               "buySellRatio")):
         try:
+            rows = get(path, {"symbol": sym, "period": "1h", "limit": 25})
             if field is None:
-                rows = get(path, {"symbol": sym, "period": "1h", "limit": 25})
-                a, b = float(rows[0]["sumOpenInterestValue"]), float(rows[-1]["sumOpenInterestValue"])
-                f[key] = _num((b - a) / a * 100) if a > 0 and len(rows) >= 25 else None
+                v = [float(r["sumOpenInterestValue"]) for r in rows]
+                ok = len(v) >= 25 and v[0] > 0
+                f[key] = _num((v[-1] - v[0]) / v[0] * 100) if ok else None
+                f["oi_change_4h_pct"] = (_num((v[-1] - v[-5]) / v[-5] * 100)
+                                         if len(v) >= 5 and v[-5] > 0 else None)
             else:
-                f[key] = _num(get(path, {"symbol": sym, "period": "1h", "limit": 1})[-1][field])
+                v = [float(r[field]) for r in rows]
+                f[key] = _num(v[-1])
+                if key == "ls_ratio":
+                    f["ls_change_24h"] = _num(v[-1] - v[0]) if len(v) >= 25 else None
+                else:
+                    f["taker_ratio_24h"] = _num(float(np.mean(v[-24:]))) if len(v) >= 24 else None
         except Exception as exc:  # noqa: BLE001 - a missing side field is data, not a failure
             logger.warning("%s %s: %s", sym, key, exc)
             f[key] = None
+            f.setdefault({"oi_change_24h_pct": "oi_change_4h_pct", "ls_ratio": "ls_change_24h",
+                          "taker_ratio": "taker_ratio_24h"}[key], None)
+    f.update(htf_features(sym, now_ms, get))
     return f
 
 
@@ -262,32 +323,136 @@ def pure_picks(path, bar):
         con.close()
 
 
-DECIMALS = {"funding_pct": 4, "basis_pct": 3}       # every other number: 2 decimals
+DECIMALS = {"funding_pct": 4, "funding_avg_24h_pct": 4, "basis_pct": 3}   # every other number: 2 decimals
 
 
 def _r(key, v):
     return round(v, DECIMALS.get(key, 2)) if isinstance(v, float) else v
 
 
-def build_context(snap, engine=False):
+COLUMNS = ("ret_1h_pct", "ret_4h_pct", "ret_24h_pct", "ret_7d_pct", "ret_30d_pct", "atr_pct",
+           "stop_pct", "target_pct", "vol_ratio", "close_vs_ema50_pct", "close_vs_ema200_pct",
+           "close_vs_ema200_4h_pct", "close_vs_ema50_1d_pct", "close_vs_ema200_1d_pct",
+           "range_pos_24h", "funding_pct", "funding_avg_24h_pct", "basis_pct",
+           "oi_change_4h_pct", "oi_change_24h_pct", "ls_ratio", "ls_change_24h",
+           "taker_ratio", "taker_ratio_24h", "ret_24h_vs_universe_pct")   # prompt v3, fixed order
+ENGINE_COLUMNS = ("engine_buy_score", "engine_sell_score", "engine_threshold", "engine_signal")
+HISTORY_DB_PATH = ROOT / "data" / "signal_history.db"
+MACRO_CSV_PATH = ROOT / "data" / "macro_events.csv"
+MARKET_MAX_AGE_H = 2            # the BTC bot's row must be this fresh, or the market line is null
+# (cycle_log column, prompt name, decimals); a level of 0 is the fetcher's failure value.
+MARKET_FIELDS = (("fear_greed", "fear_greed", 0), ("btc_dom", "btc_dom_pct", 2),
+                 ("stablecoin_b", "stablecoin_mcap_b", 1), ("dxy_change", "dxy_change_pct", 2),
+                 ("sp500_change", "sp500_change_pct", 2), ("vix", "vix", 2),
+                 ("vix_change", "vix_change_pct", 2), ("gold_change", "gold_change_pct", 2))
+_LEVEL_OF = {"dxy_change": "dxy", "sp500_change": "sp500", "vix_change": "vix", "gold_change": "gold"}
+
+
+def market_context(bar_close_ms, path=HISTORY_DB_PATH, now=None):
+    """Prompt v3: the BTC bot's newest futures cycle_log row (it fetches these every hour),
+    read-only. Stored no earlier than MARKET_MAX_AGE_H before the bar close and no later
+    than now; anything else, a missing database, or a failed fetch (0) is null."""
+    out = {name: None for _, name, _ in MARKET_FIELDS}
+    if not Path(path).exists():
+        return out
+    lo = datetime.fromtimestamp(bar_close_ms / 1000 - MARKET_MAX_AGE_H * 3600, UTC).strftime("%Y-%m-%d %H:%M:%S")
+    hi = (now or datetime.now(UTC)).strftime("%Y-%m-%d %H:%M:%S")
+    cols = sorted({c for c, _, _ in MARKET_FIELDS} | set(_LEVEL_OF.values()))
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+        try:
+            con.row_factory = sqlite3.Row
+            row = con.execute(f"SELECT {', '.join(cols)} FROM cycle_log WHERE mode = 'futures' "
+                              "AND substr(replace(timestamp, 'T', ' '), 1, 19) BETWEEN ? AND ? "
+                              "ORDER BY id DESC LIMIT 1", (lo, hi)).fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        logger.warning("market context: %s", exc)
+        return out
+    if row is None:
+        return out
+    for col, name, nd in MARKET_FIELDS:
+        level = row[_LEVEL_OF.get(col, col)]
+        v = row[col]
+        if v is None or not level:
+            continue
+        out[name] = int(v) if nd == 0 else round(float(v), nd)
+    return out
+
+
+def macro_context(bar_close_ms, path=MACRO_CSV_PATH):
+    """Prompt v3: hours from the bar close to the next pending high-impact release, and how
+    many fall within 24h, from the calendar the BTC bot rewrites every cycle (UTC times)."""
+    out = {"hours_to_next_high_event": None, "high_events_next_24h": None}
+    try:
+        import pandas as pd
+        from signals.sentiment import _parse_macro_timestamp
+        df = pd.read_csv(path)
+    except Exception as exc:  # noqa: BLE001 - no calendar is a null line, not a failed cycle
+        logger.warning("macro context: %s", exc)
+        return out
+    t0 = datetime.fromtimestamp(bar_close_ms / 1000, UTC)
+    hours = []
+    for _, r in df[df["impact"] == "High"].iterrows():
+        if not (pd.isna(r["actual"]) or r["actual"] == "N/A"):
+            continue
+        try:
+            h = (_parse_macro_timestamp(r["timestamp"]) - t0).total_seconds() / 3600
+        except Exception:  # noqa: BLE001
+            continue
+        if h >= 0:
+            hours.append(h)
+    out["high_events_next_24h"] = sum(1 for h in hours if h <= 24)
+    out["hours_to_next_high_event"] = round(min(hours), 1) if hours else None
+    return out
+
+
+def open_positions(con, snap):
+    """Prompt v3: this arm's open book positions (carried ones too: they hold their coin),
+    with hours held at the bar close and P&L at the bar close before costs."""
+    t0 = snap["bar_close_ms"] / 1000
+    out = []
+    for book, coin, side, opened, entry in con.execute(
+            "SELECT book, coin, side, opened_bar, entry FROM scan_positions WHERE closed_bar IS NULL "
+            "ORDER BY opened_bar, id"):
+        f = snap["coins"].get(coin) or {}
+        px = f.get("close")
+        move = (px / entry - 1) * 100 if px and entry else None
+        out.append({"book": book, "coin": coin, "side": side,
+                    "hours_held": round((t0 - datetime.fromisoformat(opened).timestamp()) / 3600, 1),
+                    "pnl_pct": round(move if side == "LONG" else -move, 2) if move is not None else None})
+    return out
+
+
+def build_context(snap, engine=False, market=None, macro=None, positions=None):
     """The numbers the model sees, rounded as it sees them (`render_table`). Stored as the
     cycle's `context`, so a stored row is exactly what was asked about."""
     live = [f for f in snap["coins"].values() if f and f.get("ret_24h_pct") is not None]
     mean24 = float(np.mean([f["ret_24h_pct"] for f in live])) if live else None
+    k = BOOK_ATR_SCALE
     coins = {}
     for c, f in snap["coins"].items():
         if not f:
             coins[c] = None
             continue
-        d = {k: v for k, v in f.items() if k not in ("bar_open_ms", "close") and not k.startswith("_")}
-        if engine:
-            d.update(f.get("_engine") or {})
+        d = dict(f)
         d["ret_24h_vs_universe_pct"] = (_num(f["ret_24h_pct"] - mean24)
                                         if mean24 is not None and f["ret_24h_pct"] is not None
                                         else None)
-        coins[c] = {k: _r(k, v) for k, v in d.items()}
+        a = f.get("atr_pct")
+        d["stop_pct"] = _num(BOOK_STOP_ATR * k * a) if a else None
+        d["target_pct"] = _num(BOOK_TARGET_ATR * k * a) if a else None
+        cols = COLUMNS + (ENGINE_COLUMNS if engine else ())
+        if engine:
+            d.update(f.get("_engine") or {})
+        coins[c] = {col: _r(col, d.get(col)) for col in cols}
     bar = datetime.fromtimestamp(snap["bar_close_ms"] / 1000, UTC).strftime("%Y-%m-%d %H:%M")
-    return {"bar_closed_utc": bar, "prompt": PROMPT_VERSION, "coins": coins}
+    return {"bar_closed_utc": bar, "prompt": PROMPT_VERSION,
+            "market": market if market is not None else {n: None for _, n, _ in MARKET_FIELDS},
+            "macro": macro if macro is not None else {"hours_to_next_high_event": None,
+                                                      "high_events_next_24h": None},
+            "open_positions": positions or [], "coins": coins}
 
 
 def render_table(ctx):
@@ -295,11 +460,22 @@ def render_table(ctx):
     live = {c: d for c, d in ctx["coins"].items() if d}
     if not live:
         return f"Bar closed {ctx['bar_closed_utc']} UTC. No coin could be fetched."
-    cols = list(next(iter(live.values())))
     cell = lambda v: "null" if v is None else str(v)
-    rows = [",".join(["coin"] + cols)] + [",".join([c] + [cell(d.get(k)) for k in cols])
+    line = lambda d: ", ".join(f"{k}={cell(v)}" for k, v in d.items())
+    out = [f"Bar closed {ctx['bar_closed_utc']} UTC."]
+    if "market" in ctx:
+        out.append("MARKET: " + line(ctx["market"]))
+        out.append("MACRO: " + line(ctx["macro"]))
+        pos = ctx.get("open_positions") or []
+        out.append("OPEN POSITIONS:" + (" none" if not pos else ""))
+        if pos:
+            out += ["book,coin,side,hours_held,pnl_pct"] + [
+                ",".join(cell(p[k]) for k in ("book", "coin", "side", "hours_held", "pnl_pct")) for p in pos]
+    cols = list(next(iter(live.values())))
+    out.append("COINS, one row per coin:")
+    out += [",".join(["coin"] + cols)] + [",".join([c] + [cell(d.get(k)) for k in cols])
                                           for c, d in live.items()]
-    return f"Bar closed {ctx['bar_closed_utc']} UTC, one row per coin:\n" + "\n".join(rows)
+    return "\n".join(out)
 
 
 def parse_picks(text, coins=UNIVERSE):
@@ -566,7 +742,8 @@ def run_once(ask_fn=None, get=_get, db_path=DB_PATH, now_ms=None, usage_path=USA
             manage_book(con, snap, get)      # exits first, on the bars closed since last cycle
         except Exception as exc:  # noqa: BLE001 - the book must never cost a scan
             logger.warning("paper book not managed: %s", exc)
-        ctx = build_context(snap, engine=(arm == "hybrid"))
+        ctx = build_context(snap, engine=(arm == "hybrid"), market=market_context(snap["bar_close_ms"]),
+                            macro=macro_context(snap["bar_close_ms"]), positions=open_positions(con, snap))
         prompt = render_table(ctx)
         rec = {"model": None, "error": None, "input_tokens": None, "output_tokens": None,
                "cost_usd": None}
