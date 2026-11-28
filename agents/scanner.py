@@ -43,7 +43,10 @@ HTTP_TIMEOUT_S = 10
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "data" / "scanner.db"
 RANDOM_DB_PATH = ROOT / "data" / "scanner_random.db"       # count-matched random baseline, no model
-HYBRID_DB_PATH = ROOT / "data" / "scanner_hybrid.db"       # H-SC2 arm, same schema
+HYBRID_DB_PATH = ROOT / "data" / "scanner_hybrid.db"       # H-SC2 arm, stopped 2026-11-28 (history)
+GEMINI_DB_PATH = ROOT / "data" / "scanner_gemini.db"       # H-SC3 arm, from GEMINI_FROM
+GEMINI_TRIAL_DB_PATH = ROOT / "data" / "scanner_gemini_trial.db"   # phase 0, never scored
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"     # prereg 2026-11-28 (H-SC3/H-SC4)
 USAGE_PATH = ROOT / "data" / "llm_usage.jsonl"
 
 PROMPT_VERSION = "v2"   # 2026-11-18: table input, picks-only reply (H-SC addendum); v1 = JSON both ways
@@ -410,6 +413,16 @@ BOOK_COST_PP = BOOKS["futures"]["cost_pp"]
 # is a new test, so every window and book restarts at the first UTC day of Sonnet cycles.
 WINDOW_FROM = "2026-11-29T00:00:00+00:00"
 
+# H-SC3/H-SC4 (prereg 2026-11-28): the Gemini arm's window. None = phase 0, the trial: every
+# Gemini cycle goes to GEMINI_TRIAL_DB_PATH and is never scored. Set to a UTC midnight, in an
+# addendum, only after the trial's health gates pass.
+GEMINI_FROM = None
+
+
+def gemini_db_for(bar_iso, live=GEMINI_DB_PATH, trial=GEMINI_TRIAL_DB_PATH):
+    """Where a Gemini cycle of this bar is stored: the scored arm from GEMINI_FROM, else trial."""
+    return live if GEMINI_FROM is not None and bar_iso >= GEMINI_FROM else trial
+
 
 def book_account(con, book="futures"):
     """(realised equity, USD tied up in open positions) of one book, from WINDOW_FROM."""
@@ -598,18 +611,23 @@ def _ask(ask_fn, prompt, arm, rec, usage_path, snap):
     from agents.llm import cost_usd
     if ask_fn is None:
         from agents.llm import ask as ask_fn
-    reply = ask_fn(prompt, system=SYSTEM_HYBRID if arm == "hybrid" else SYSTEM, provider="anthropic",
-                   model=os.getenv("SCANNER_MODEL") or DEFAULT_MODEL, max_tokens=16000)
+    if arm == "gemini":     # same prompt and system as pure (prereg 2026-11-28)
+        provider, model = "gemini", os.getenv("GEMINI_SCANNER_MODEL") or DEFAULT_GEMINI_MODEL
+    else:
+        provider, model = "anthropic", os.getenv("SCANNER_MODEL") or DEFAULT_MODEL
+    reply = ask_fn(prompt, system=SYSTEM_HYBRID if arm == "hybrid" else SYSTEM, provider=provider,
+                   model=model, max_tokens=16000)
     rec.update(model=reply.model, input_tokens=reply.input_tokens,
                output_tokens=reply.output_tokens,
                cost_usd=cost_usd(reply.model, reply.input_tokens, reply.output_tokens))
-    _record_usage(usage_path, reply, "scanner" if arm == "pure" else "scanner_hybrid")
+    _record_usage(usage_path, reply, {"pure": "scanner", "hybrid": "scanner_hybrid",
+                                      "gemini": "scanner_gemini"}[arm])
     return parse_picks(reply.text, [c for c, f in snap["coins"].items() if f])
 
 
 # ── Hourly Telegram digest (owner, 2026-11-18): only when a position opened or closed ─
 
-ARM_DBS = (("Claude murni", "murni", DB_PATH), ("Claude + engine", "engine", HYBRID_DB_PATH),
+ARM_DBS = (("Claude murni", "murni", DB_PATH), ("Gemini murni", "gemini", GEMINI_DB_PATH),
            ("Acak", "acak", RANDOM_DB_PATH))
 _OUT_WORD = {"STOP": "kena stop", "TARGET": "kena target", "TIME": "batas 24 jam"}
 
@@ -698,7 +716,11 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="fetch and print the prompt only")
     ap.add_argument("--db", default=str(DB_PATH))
     ap.add_argument("--hybrid-db", default=str(HYBRID_DB_PATH))
-    ap.add_argument("--no-hybrid", action="store_true", help="skip the hybrid arm")
+    ap.add_argument("--hybrid", action="store_true",
+                    help="also run the hybrid arm (H-SC2, stopped 2026-11-28; off by default)")
+    ap.add_argument("--gemini-db", default=None,
+                    help="force one Gemini database (default: by GEMINI_FROM, trial before it)")
+    ap.add_argument("--no-gemini", action="store_true", help="skip the Gemini arm")
     ap.add_argument("--random-db", default=str(RANDOM_DB_PATH))
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -714,11 +736,21 @@ def main(argv=None):
     if snap["bar_close_ms"] is None:
         logger.error("no coin could be fetched; nothing asked")
         return 0
-    paths = {"Claude murni": args.db, "Claude + engine": args.hybrid_db, "Acak": args.random_db}
+    gemini_db = args.gemini_db or str(gemini_db_for(_iso(snap["bar_close_ms"])))
+    # The digest reports the scored Gemini arm only: trial positions are never announced.
+    paths = {"Claude murni": args.db, "Gemini murni": str(GEMINI_DB_PATH), "Acak": args.random_db}
     before = {name: book_snapshot(path) for name, path in paths.items()}
     cid = run_once(db_path=args.db, snap=snap)              # pure arm first, unchanged
     logger.info("scan cycle %s", cid)
-    if not args.no_hybrid:
+    if not args.no_gemini and not os.getenv("GEMINI_API_KEY"):
+        logger.info("gemini arm skipped: GEMINI_API_KEY is not set (no error row, no trial cycle)")
+    elif not args.no_gemini:
+        try:
+            gid = run_once(db_path=gemini_db, snap=snap, arm="gemini")
+            logger.info("gemini scan cycle %s (%s)", gid, Path(gemini_db).name)
+        except Exception as exc:  # noqa: BLE001 - the Gemini arm never costs the pure one
+            logger.error("gemini arm failed: %s", exc)
+    if args.hybrid:
         try:
             hid = run_once(db_path=args.hybrid_db, snap=add_engine_scores(snap), arm="hybrid")
             logger.info("hybrid scan cycle %s", hid)

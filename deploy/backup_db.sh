@@ -22,7 +22,7 @@ backup() {                                  # $1 source file, $2 prefix of the c
     ls -1t "$DIR"/"$2"-*.db 2>/dev/null | tail -n +31 | xargs -r rm --
 }
 backup "$DATA/signal_history.db" db         # name kept: morning_check.sh looks for db-<day>.db
-for name in scanner scanner_hybrid scanner_random; do
+for name in scanner scanner_hybrid scanner_gemini scanner_gemini_trial scanner_random; do
     [ -f "$DATA/$name.db" ] && backup "$DATA/$name.db" "$name"
 done
 exit $FAIL

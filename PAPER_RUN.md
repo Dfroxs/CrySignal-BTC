@@ -2,6 +2,18 @@
 
 **Rewritten 2026-10-09, when run 3 started. Read this first when you come back.**
 
+**2026-11-28: hybrid arm → Gemini (prereg `2026-11-28-gemini-scanner-prereg.md`).**
+- **H-SC2 is stopped** and never scored.
+- **The Gemini arm runs a trial first:** `GEMINI_FROM` is None, and cycles go to
+  `scanner_gemini_trial.db`.
+- **The trial needs** `GEMINI_API_KEY` in `.env` (the owner adds it) and
+  `pip install -r requirements.txt`.
+- **After ≥ 24 trial cycles,** read the health gates only (errors, latency, cost). Do not
+  look at returns.
+  - **Pass:** set `GEMINI_FROM` to the next 00:00 UTC, with an addendum written before that
+    midnight.
+  - **Fail:** run the cron with `--no-gemini` and document it.
+
 **2026-11-28: AI cost cut (owner: "ingin saya hemat lagi").**
 - **What happened first:** the API usage limit stopped both Claude scanner arms and the
   shadow agents from 14:05 UTC. The owner raised the limit, and the 17:05 cycle was OK.

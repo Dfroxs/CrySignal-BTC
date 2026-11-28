@@ -481,7 +481,7 @@ def collect(root, db, scanner_db, now=None, run=None):
     part("macro", lambda: macro_facts(root, now))
     part("scanner", lambda: scanner_facts(scanner_db))
     px = {c["coin"]: c["price"] for c in ((out.get("scanner") or {}).get("coins") or []) if c["price"]}
-    part("hybrid", lambda: scanner_facts(Path(scanner_db).with_name("scanner_hybrid.db"), px))
+    part("gemini", lambda: scanner_facts(Path(scanner_db).with_name("scanner_gemini.db"), px))
     part("random", lambda: scanner_facts(Path(scanner_db).with_name("scanner_random.db"), px))
     part("tests", lambda: test_progress(scanner_db, now))
     part("runs", lambda: run_history(db, root))
@@ -489,8 +489,10 @@ def collect(root, db, scanner_db, now=None, run=None):
     return out
 
 
-ARM_LABEL = {"murni": "Claude murni", "hybrid": "Claude + engine", "acak": "Acak (pembanding)"}
+ARM_LABEL = {"murni": "Claude murni", "gemini": "Gemini murni", "gemini_uji": "Gemini (uji coba)",
+             "hybrid": "Claude + engine", "acak": "Acak (pembanding)"}
 BACKUP_LABEL = {"db": "bot BTC", "scanner": "Claude murni", "scanner_hybrid": "Claude + engine",
+                "scanner_gemini": "Gemini murni", "scanner_gemini_trial": "Gemini (uji coba)",
                 "scanner_random": "acak"}
 
 
@@ -1116,7 +1118,7 @@ def _health_rows(f, now):
     return rows
 
 
-ARMS = (("scanner", "Claude murni", "var(--c1)"), ("hybrid", "Claude + engine", "var(--c2)"),
+ARMS = (("scanner", "Claude murni", "var(--c1)"), ("gemini", "Gemini murni", "var(--c2)"),
         ("random", "Acak", "var(--mute)"))
 BOOKS_LABEL = (("book", "futures"), ("spot_book", "spot"))
 
@@ -1133,7 +1135,7 @@ def _accounts(f):
 
 
 def _picks_tab(f):
-    s, hy, rnd = f.get("scanner"), f.get("hybrid"), f.get("random")
+    s = f.get("scanner")
     if not s:
         return '<p class="empty">Scanner belum berjalan di host ini.</p>'
     arms = [(name, (f.get(key) or {})) for key, name, _ in ARMS]
@@ -1168,7 +1170,7 @@ def _picks_tab(f):
                 why.append(f'<li><span class="who">{e(name)}</span><b>{e(c["coin"])}</b> {_side(p[0])}'
                            f'<span class="why">{e(p[2])}</span></li>')
     if why:
-        P.append('<h3 class="sub">Alasan Claude</h3><ul class="picks">' + "".join(why) + "</ul>")
+        P.append('<h3 class="sub">Alasan AI</h3><ul class="picks">' + "".join(why) + "</ul>")
     P.append("</section>")
     charts = []
     for bk, label in BOOKS_LABEL:
@@ -1462,20 +1464,26 @@ def test_progress(scanner_db, now):
     """How far each running test is from its scoring point: days and picks collected."""
     from agents.scanner import WINDOW_FROM
     pure = _v2_days(scanner_db)
-    hyb = _v2_days(Path(scanner_db).with_name("scanner_hybrid.db"))
-    for arm in (pure, hyb):                 # before the window's first cycle, count from its start
-        if arm is not None and arm["first"] is None:
-            arm["first"] = _dt(WINDOW_FROM)
+    gem = _v2_days(Path(scanner_db).with_name("scanner_gemini.db"))
+    if pure is not None and pure["first"] is None:   # before the window's first cycle, count from its start
+        pure["first"] = _dt(WINDOW_FROM)
     out = []
     if pure is not None:
         out.append({"name": "Claude murni vs rata-rata 9 koin", "detail": "pilihan Claude lebih baik dari koin acak?",
                     "have": len(pure["days"]), "need": 90, "unit": "hari", "picks": (pure["picks"], 300),
                     "eta": pure["first"] + timedelta(days=90) if pure["first"] else None})
-    if pure is not None and hyb is not None:
-        firsts = [x for x in (pure["first"], hyb["first"]) if x]
-        out.append({"name": "Claude + engine vs Claude murni", "detail": "skor engine membantu Claude?",
-                    "have": len(pure["days"] & hyb["days"]), "need": 60, "unit": "hari berpasangan",
-                    "eta": max(firsts) + timedelta(days=60) if len(firsts) == 2 else None})
+    from agents.scanner import GEMINI_FROM
+    if GEMINI_FROM is None:                 # phase 0: the trial decides whether H-SC3 starts
+        out.append({"name": "Gemini murni vs rata-rata 9 koin", "detail": "uji coba kesehatan dulu (belum dinilai)",
+                    "have": 0, "need": 90, "unit": "hari", "eta": None})
+    else:
+        start = _dt(GEMINI_FROM)
+        out.append({"name": "Gemini murni vs rata-rata 9 koin", "detail": "pilihan Gemini lebih baik dari koin acak?",
+                    "have": len(gem["days"]) if gem else 0, "need": 90, "unit": "hari",
+                    "picks": (gem["picks"] if gem else 0, 300), "eta": start + timedelta(days=90)})
+        both = len(pure["days"] & gem["days"]) if pure and gem else 0
+        out.append({"name": "Claude + Gemini sepakat", "detail": "pilihan yang disepakati keduanya lebih baik?",
+                    "have": both, "need": 90, "unit": "hari bersama", "eta": start + timedelta(days=90)})
     for name, detail, start, end in FIXED_TESTS:
         total = (end - start).days
         out.append({"name": name, "detail": detail, "have": max(0, min(total, (now - start).days)),
@@ -1491,7 +1499,7 @@ def _progress(tests, now):
         frac = min(1.0, t["have"] / t["need"]) if t["need"] else 0
         done = frac >= 1
         extra = f', {t["picks"][0]} dari {t["picks"][1]} pilihan' if t.get("picks") else ""
-        when = ("siap dinilai" if done else f'{t["eta"]:%d %b %Y}' if t.get("eta") else "menunggu prompt baru")
+        when = ("siap dinilai" if done else f'{t["eta"]:%d %b %Y}' if t.get("eta") else "menunggu uji coba")
         rows.append(f'<li><div class="tname"><b>{e(t["name"])}</b><small>{e(t["detail"])}</small></div>'
                     f'<div class="meter" role="meter" aria-valuemin="0" aria-valuemax="{t["need"]}" '
                     f'aria-valuenow="{t["have"]}" aria-label="{e(t["name"])}"><span style="width:{frac * 100:.1f}%"></span></div>'
@@ -1555,14 +1563,14 @@ CARRIED = ' <small class="mute" title="dibuka sebelum reset; tidak dihitung di s
 # ── Position cards (owner, 2026-11-20: "ini dari metode yang mana") ─────────────────
 METHODS = {"btc": ("Bot BTC", "aturan indikator (bukan AI)"),
            "scanner": ("Scanner Claude murni", "AI memilih koin"),
-           "hybrid": ("Scanner Claude + engine", "AI memilih koin, dibantu skor engine"),
+           "gemini": ("Scanner Gemini murni", "AI lain (Google) memilih koin, input sama"),
            "random": ("Scanner Acak", "patokan: koin diundi")}
 CARD_CSS = """
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin:10px 0}
 .pcard{border:1px solid var(--rule);border-radius:10px;padding:12px;background:var(--tint);font-size:14px;line-height:1.5}
 .pcard .ph{margin-bottom:4px}.pcard .pt{font-size:16px;margin:4px 0}
 .mlabel{color:#fff;border-radius:4px;padding:1px 7px;font-size:12px;font-weight:600}
-.m-btc{background:var(--good)}.m-scanner{background:var(--c1)}.m-hybrid{background:var(--c2)}.m-random{background:var(--mute)}
+.m-btc{background:var(--good)}.m-scanner{background:var(--c1)}.m-gemini{background:var(--c2)}.m-random{background:var(--mute)}
 .plev{width:100%;margin-top:6px;font-size:13px;border-collapse:collapse}.plev td{padding:2px 4px}
 .plev td:nth-child(odd){color:var(--mute)}.mhead{margin:12px 0 4px}.ptable td{vertical-align:top;white-space:nowrap}
 .ptable td.st{white-space:normal;min-width:150px;max-width:210px}
@@ -1772,7 +1780,7 @@ def _activity(f, limit=12):
 
 
 TABS = (("ringkasan", "Ringkasan"), ("btc", "Bot BTC · aturan indikator"),
-        ("koin", "Scanner Claude · AI pilih koin"), ("sistem", "Sistem"))
+        ("koin", "Scanner AI · pilih koin"), ("sistem", "Sistem"))
 
 from config import RISK_CONFIG as _RISK   # the caps the cards count down from, never copied
 
@@ -1782,10 +1790,11 @@ HOW_BTC = ("Robot berbasis aturan, bukan AI: menghitung sekitar 20 indikator (EM
            "Keluar posisi: SL, TP1 (tutup separuh), TP2, trailing stop, maksimal "
            f'{_RISK["max_position_hours"]} jam (futures) atau {_RISK["max_position_hours_spot"]} jam (spot).',
            "Claude hanya memberi opini (setuju/tidak) dan tidak memutuskan trade.")
-HOW_SCANNER = ("Setiap jam Claude (AI) membaca angka 9 koin lalu memilih LONG, SHORT, atau tidak sama sekali.",
-               "Ada tiga akun: Claude murni, Claude + skor engine, dan Acak. Acak adalah pembanding: koinnya diundi, jumlah dan arahnya sama dengan pilihan Claude.",
+HOW_SCANNER = ("Setiap jam Claude dan Gemini (dua AI) membaca angka 9 koin yang sama lalu masing-masing memilih LONG, SHORT, atau tidak sama sekali.",
+               "Ada tiga akun: Claude murni, Gemini murni, dan Acak. Acak adalah pembanding: koinnya diundi, jumlah dan arahnya sama dengan pilihan Claude.",
+               "Gemini mulai dengan uji coba (tidak dihitung) sampai kecepatan, error, dan biayanya terbukti aman.",
                "Setiap posisi memakai 10% saldo, tanpa leverage, satu SL dan satu target, maksimal 24 jam.",
-               "Yang diuji: apakah pilihan Claude lebih baik dari undian?")
+               "Yang diuji: apakah pilihan Claude atau Gemini lebih baik dari undian, dan apakah pilihan yang disepakati keduanya lebih baik lagi?")
 
 
 def _how(title, bullets, method):

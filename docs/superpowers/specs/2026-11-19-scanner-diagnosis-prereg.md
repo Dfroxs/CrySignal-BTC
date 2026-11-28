@@ -256,3 +256,10 @@ been computed.
 H-SC's model changed to Sonnet 5.5 and its window restarts at 2026-11-29 00:00 UTC. H-SCD
 follows it and still runs on H-SC's scoring date. It reads the same `WINDOW_FROM`. Its
 "one model at a time" rule now means Sonnet only. Nothing had been computed.
+
+## Amendment 2026-11-28: the hybrid arm is replaced by Gemini
+
+The hybrid arm stopped (H-SC2, see `2026-11-28-gemini-scanner-prereg.md`). Every part that
+reported it beside the pure arm now reports the Gemini arm (`--gemini-db`), clipped to the
+pure window as before. Those parts are still reported only, never criteria. Nothing had been
+computed.

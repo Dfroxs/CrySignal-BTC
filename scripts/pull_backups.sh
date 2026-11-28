@@ -87,7 +87,7 @@ rsync -a --timeout=120 -e "$SSH" "$HOST:playground/CrySignal-BTC/paper_run.log" 
       "$HOST:playground/CrySignal-BTC/spotsignal.log" "$DEST/logs/" || { log "FAILED rsync bot logs"; FAIL=1; }
 
 # Verify the newest copy of every database before calling the pull good.
-for prefix in db scanner scanner_hybrid scanner_random; do
+for prefix in db scanner scanner_hybrid scanner_gemini scanner_gemini_trial scanner_random; do
     newest=$(ls -1t "$DEST"/backups/"$prefix"-20??????.db 2>/dev/null | head -1)
     [ -z "$newest" ] && continue
     if [ "$(sqlite3 "$newest" 'PRAGMA integrity_check;' 2>&1)" != "ok" ]; then

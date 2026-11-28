@@ -43,8 +43,10 @@ MACRO_BLANK_RUN = 3
 MACRO_FIELDS = (("gold", "gold", 0), ("VIX", "vix", 0), ("DXY", "dxy", 0),
                 ("S&P 500", "sp500", 0), ("L/S", "ls_ratio", 1.0))   # (name, column, fallback)
 REALERT_H = 6
-SCANNER_ARMS = (("murni", "scanner.db"), ("hybrid", "scanner_hybrid.db"),
-                ("acak", "scanner_random.db"))
+# 2026-11-28: hybrid stopped (H-SC2), Gemini added (H-SC3). The trial arm is watched too: its
+# health is what decides whether H-SC3 starts. A database not created yet is never an alarm.
+SCANNER_ARMS = (("murni", "scanner.db"), ("gemini", "scanner_gemini.db"),
+                ("gemini_uji", "scanner_gemini_trial.db"), ("acak", "scanner_random.db"))
 SCANNER_ERROR_RUN = 3           # this many newest scan cycles all errored → arm down
 MAX_FILE_AGE_H = 26             # daily jobs (backup 03:00, archive 03:40) plus slack
 MAX_OFFSITE_AGE_H = 72          # the Mac pulls twice a day; a weekend off is not an alarm

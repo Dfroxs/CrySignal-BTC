@@ -289,14 +289,23 @@ that are indistinguishable.
 
 - **Scanner** (`agents/scanner.py`, cron `:05`): three arms, each with a futures and a spot
   demo book of $1,000:
-  - Claude picks coins (`scanner.db`, H-SC);
-  - Claude plus the engine's score (`scanner_hybrid.db`, H-SC2);
+  - Claude Sonnet 5.5 picks coins (`scanner.db`, H-SC);
+  - Gemini `gemini-3.8-flash` picks from the same prompt (`scanner_gemini.db`, H-SC3);
+    Claude + Gemini agreeing is H-SC4, scored from both arms' picks;
   - a count-matched random arm (`scanner_random.db`).
 
-  `WINDOW_FROM` (2026-11-21 00:00 UTC) is the one boundary for the books' balances and the
-  H-SC, H-SC2 and H-SCD windows. Older positions are "carried": they run out but count in
+  The hybrid arm (Claude + engine score, H-SC2) stopped 2026-11-28 and is never scored.
+  `scanner_hybrid.db` stays as history and in the backups; `--hybrid` still runs it.
+
+  `WINDOW_FROM` (2026-11-29 00:00 UTC) is the one boundary for the books' balances and the
+  H-SC and H-SCD windows. Older positions are "carried": they run out but count in
   no balance, and they hold their coin's slot. To move the boundary again, change that one
   constant, add prereg addenda, and wrap fixture-dated tests with `_before_scanner_reset`.
+
+  `GEMINI_FROM` is H-SC3/H-SC4's own start. While it is None (phase 0), every Gemini cycle
+  goes to `scanner_gemini_trial.db` and is never scored. It is set only after the trial's
+  health gates pass (`docs/superpowers/specs/2026-11-28-gemini-scanner-prereg.md`). Without
+  `GEMINI_API_KEY` the arm is skipped.
 - **Dashboard** (`agents/dashboard.py`, user unit `spotsignal-dash`, `127.0.0.1:8080`, read-only):
   - tabs per method, each with a "Cara kerja" box;
   - open positions as tables grouped by method, coloured by book (futures purple, spot amber).

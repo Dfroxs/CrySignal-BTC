@@ -30,19 +30,21 @@ HORIZON_H = 24                         # prereg: the criterion
 OTHER_H = (4, 72)                      # prereg: reported only
 COST_PP = 0.20                         # prereg: futures round trip, reported only
 MIN_DAYS, MIN_PICKS = 90, 300
-MIN_PAIRED_DAYS = 60                   # H-SC2
+MIN_PAIRED_DAYS = 60                   # H-SC2 (stopped 2026-11-28, never scored)
+MIN_CONS_DAYS, MIN_CONS_PICKS = 60, 100   # H-SC4 (prereg 2026-11-28)
 MAX_ERROR_SHARE = 0.20
 BLOCK, N_BOOT, SEED = 7, 5000, 2026
 
 
-def load(db, prompt=PROMPT_VERSION):
-    """Cycles asked with `prompt` (and their picks), from WINDOW_FROM. Addendum 2026-11-18: a
-    new prompt is a new test, so v1 cycles never enter a v2 score. Amendment 2026-11-20: the
-    window restarts at WINDOW_FROM (owner's reset with run 5)."""
+def load(db, prompt=PROMPT_VERSION, since=None):
+    """Cycles asked with `prompt` (and their picks), from `since` (default WINDOW_FROM).
+    Addendum 2026-11-18: a new prompt is a new test, so v1 cycles never enter a v2 score.
+    Amendment 2026-11-20: the window restarts at WINDOW_FROM (owner's reset with run 5).
+    H-SC3/H-SC4 pass GEMINI_FROM."""
     con = sqlite3.connect(db)
     cyc = pd.read_sql("SELECT id, timestamp, bar_close, model, error, cost_usd, context "
                       "FROM scan_cycles WHERE bar_close >= ? ORDER BY bar_close", con,
-                      params=[WINDOW_FROM])
+                      params=[since or WINDOW_FROM])
     picks = pd.read_sql("SELECT cycle_id, coin, side, confidence FROM scan_picks", con)
     con.close()
     for c in ("timestamp", "bar_close"):
@@ -155,6 +157,32 @@ def arm_days(cyc, picks, closes, start=None):
     return days, float(span.error.notna().mean()) if len(span) else 0.0
 
 
+def consensus_picks(cyc_c, pk_c, cyc_g, pk_g):
+    """H-SC4: Claude's LONG/SHORT picks that Gemini made too (same bar, coin and side), both
+    cycles error-free. Returned as Claude's rows, so pick_values reads them unchanged."""
+    okc, okg = cyc_c[cyc_c.error.isna()], cyc_g[cyc_g.error.isna()]
+    g = pk_g[pk_g.cycle_id.isin(okg.id) & pk_g.side.isin(("LONG", "SHORT"))].merge(
+        okg[["id", "bar_close"]], left_on="cycle_id", right_on="id")[["bar_close", "coin", "side"]]
+    c = pk_c[pk_c.cycle_id.isin(okc.id) & pk_c.side.isin(("LONG", "SHORT"))].merge(
+        okc[["id", "bar_close"]], left_on="cycle_id", right_on="id")
+    both = c.merge(g.drop_duplicates(), on=["bar_close", "coin", "side"])
+    return both[["cycle_id", "coin", "side", "confidence"]]
+
+
+def consensus_verdict(cons_days, claude_days, n_cons, err_c, err_g):
+    """H-SC4 per the prereg. (verdict, consensus mean, ci, paired diff mean, n days)."""
+    mean = float(np.mean(cons_days.values)) if len(cons_days) else float("nan")
+    ci = block_ci(cons_days.values)
+    both = cons_days.index.intersection(claude_days.index)
+    diff = float(np.mean((cons_days[both] - claude_days[both]).values)) if len(both) else float("nan")
+    if (max(err_c, err_g) > MAX_ERROR_SHARE or len(cons_days) < MIN_CONS_DAYS
+            or n_cons < MIN_CONS_PICKS):
+        return "INCONCLUSIVE", mean, ci, diff, len(cons_days)
+    if mean <= 0 or not diff > 0:
+        return "FAIL", mean, ci, diff, len(cons_days)
+    return ("PASS" if ci[0] > 0 else "INCONCLUSIVE"), mean, ci, diff, len(cons_days)
+
+
 def score(cyc, picks, closes):
     out = {}
     for model, cm in cyc.groupby(cyc.model.fillna("(error)"), sort=False):
@@ -197,9 +225,12 @@ def main(argv=None):
     ap.add_argument("--db", default="data/scanner.db")
     ap.add_argument("--out")
     ap.add_argument("--hybrid-db", help="H-SC2: also score the hybrid arm against the pure one")
-    ap.add_argument("--only", choices=("hsc", "hsc2"), default=None,
+    ap.add_argument("--gemini-db", help="H-SC3: score the Gemini arm; H-SC4: Claude + Gemini consensus")
+    ap.add_argument("--only", choices=("hsc", "hsc2", "hsc3", "hsc4"), default=None,
                     help="score one test only, so a test due first never prints the other early")
     args = ap.parse_args(argv)
+    if args.only in ("hsc3", "hsc4"):
+        return main_gemini(args)
     cyc, picks = load(args.db)
     if cyc.empty:
         print("no scan cycles")
@@ -234,6 +265,58 @@ def main(argv=None):
                             "errors": {"pure": ep, "hybrid": eh}}
             print(f"\nH-SC2 hybrid - pure: {v}  mean {mean:+.3f}pp CI90 [{ci[0]:+.3f}, {ci[1]:+.3f}]  "
                   f"paired days {n}/{MIN_PAIRED_DAYS}")
+    if args.out:
+        Path(args.out).write_text(json.dumps(res, indent=1, default=str))
+    return 0
+
+
+def main_gemini(args):
+    """H-SC3 (Gemini vs baseline) and H-SC4 (consensus), from GEMINI_FROM."""
+    from agents.scanner import GEMINI_FROM
+    if GEMINI_FROM is None or not args.gemini_db or not Path(args.gemini_db).exists():
+        print("GEMINI_FROM is not set (trial) or no Gemini database: nothing to score")
+        return 1
+    gc, gp = load(args.gemini_db, since=GEMINI_FROM)
+    cc, cp = load(args.db, since=GEMINI_FROM)
+    if gc.empty:
+        print("no Gemini cycles in the window")
+        return 1
+    for name, c in (("gemini", gc), ("claude", cc)):
+        bad = leakage_ok(c)
+        if bad:
+            print(f"LEAKAGE CHECK FAILED for {name} cycles {bad[:10]} ({len(bad)}): run discarded")
+            return 2
+    lo = min(gc.bar_close.min(), cc.bar_close.min()) if not cc.empty else gc.bar_close.min()
+    hi = max(gc.bar_close.max(), cc.bar_close.max()) if not cc.empty else gc.bar_close.max()
+    closes = closes_by_coin(lo, hi)
+    res = {}
+    if args.only == "hsc3":
+        res = score(gc, gp, closes)
+        for model, r in res.items():
+            print(f"\nH-SC3 {model}: {r['verdict']}  mean day excess {r['mean_day_excess_pp']:+.3f}pp "
+                  f"CI90 [{r['ci90'][0]:+.3f}, {r['ci90'][1]:+.3f}]  days {r['days']}/{MIN_DAYS} "
+                  f"picks {r['picks']}/{MIN_PICKS}  errors {r['error_share']:.1%}")
+    else:
+        cons = consensus_picks(cc, cp, gc, gp)
+        okc = cc[cc.error.isna()]
+        pv_cons = pick_values(okc, cons, closes, HORIZON_H)
+        pv_c = pick_values(okc, cp[cp.cycle_id.isin(okc.id)], closes, HORIZON_H)
+        dcons = day_values(pv_cons) if len(pv_cons) else pd.Series(dtype=float)
+        dc = day_values(pv_c) if len(pv_c) else pd.Series(dtype=float)
+        ec, eg = float(cc.error.notna().mean()) if len(cc) else 0.0, float(gc.error.notna().mean())
+        v, mean, ci, diff, n = consensus_verdict(dcons, dc, len(pv_cons), ec, eg)
+        n_c = int(cp[cp.cycle_id.isin(okc.id) & cp.side.isin(("LONG", "SHORT"))].shape[0])
+        res["H-SC4"] = {"verdict": v, "mean_day_excess_pp": mean, "ci90": ci, "paired_diff_pp": diff,
+                        "days": n, "picks": int(len(pv_cons)), "claude_picks": n_c,
+                        "agreement": (len(cons) / n_c) if n_c else None,
+                        "errors": {"claude": ec, "gemini": eg},
+                        "by_side": {s: {"n": int(len(g)), "excess": float(g.excess.mean())}
+                                    for s, g in pv_cons.groupby("side")} if len(pv_cons) else {}}
+        for h in OTHER_H:
+            ph = pick_values(okc, cons, closes, h)
+            res["H-SC4"][f"excess_{h}h"] = float(day_values(ph).mean()) if len(ph) else None
+        print(f"\nH-SC4 consensus: {v}  mean {mean:+.3f}pp CI90 [{ci[0]:+.3f}, {ci[1]:+.3f}]  "
+              f"vs Claude alone {diff:+.3f}pp  days {n}/{MIN_CONS_DAYS} picks {len(pv_cons)}/{MIN_CONS_PICKS}")
     if args.out:
         Path(args.out).write_text(json.dumps(res, indent=1, default=str))
     return 0
