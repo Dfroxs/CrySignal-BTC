@@ -5482,7 +5482,8 @@ def test_alarm_watches_scanner_arms_backups_and_the_derivs_archive():
         con.commit(); con.close()
     iso = lambda m: (now - timedelta(minutes=m)).isoformat()
     arm("scanner.db", [(iso(65), None), (iso(5), None)])
-    arm("scanner_gemini.db", [(iso(125), "x"), (iso(65), "x"), (iso(5), "APIError")])
+    arm("scanner_gemini.db", [(iso(30 * 60), None), (iso(125), "x"), (iso(65), "x"), (iso(5), "APIError")])
+    arm("scanner_claude_high.db", [(iso(65), None), (iso(5), None)])     # 1 hour old: no backup due yet
     f = collect_scanner_facts(d, now)
     assert f["claude_low"] == {"missing": False, "age_min": 5.0, "failing": False, "db_error": None}, f
     assert f["gemini_low"]["failing"] and f["acak"] == {"missing": True} and "gemini_low_uji" not in f, f
@@ -5519,7 +5520,8 @@ def test_alarm_watches_scanner_arms_backups_and_the_derivs_archive():
     for k in ("offsite_age_h", "news_age_h", "report_age_h", "scoring_age_h", "macro_age_h"):
         f.pop(k)
     assert f["backup_age_h"] == {"db": 13.0, "scanner": 61.0, "scanner_gemini": None}, \
-        "newest copy per prefix; scanner- never reads scanner_gemini-; no source db, no check"
+        "newest copy per prefix; scanner- never reads scanner_gemini-; no source db, no check; " \
+        "an arm younger than one backup cycle (claude_high) is not checked yet"
     assert f["derivs_age_h"] == 30.0
     c = conditions(dict(_alarm_clean(), **f))
     assert set(c) == {"backup:scanner", "backup:scanner_gemini", "derivs"}, set(c)
@@ -6949,6 +6951,9 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
     s.snapshot = lambda *a, **k: snap
     s.send_digest = lambda *a, **k: False
     s.add_engine_scores = lambda sn, *a, **k: sn          # no network in a test
+    import dotenv
+    real_load = dotenv.load_dotenv
+    dotenv.load_dotenv = lambda *a, **k: False            # a local .env must not supply a key
     saved_key = os.environ.pop("GEMINI_API_KEY", None)
     try:
         s.main(["--data", d])
@@ -6963,6 +6968,7 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
         assert [c[0] for c in calls] == ["claude_low", "claude_high", "hybrid", "random"], calls
     finally:
         s.run_once, s.snapshot, s.send_digest, s.add_engine_scores = real_run, real_snap, real_digest, real_eng
+        dotenv.load_dotenv = real_load
         os.environ.pop("GEMINI_API_KEY", None)
         if saved_key is not None:
             os.environ["GEMINI_API_KEY"] = saved_key
@@ -7078,6 +7084,159 @@ def test_multiarm_holm_and_bootstrap_p_follow_the_prereg():
         "0.020 > 0.05/3 stops Holm at the first test; a mean <= 0 is FAIL"
     assert [a[0] for a in ma.ARMS] == ["claude_low", "claude_high", "gemini_low", "gemini_high"]
     assert ma.CONSENSUS == ("claude_high", "gemini_high") and ma.MIN_DAYS == 90 and ma.MIN_PICKS == 300
+
+
+def test_exit_rules_mechanics_and_verdicts_follow_the_hex_prereg():
+    """H-EX (prereg 2026-11-28-exit-rules): fills at the level, stop before target in one bar,
+    a trailing stop that only tightens at the close, the time exit, both directions, cost,
+    and the discovery / confirmation rules."""
+    import numpy as np
+    import pandas as pd
+    import scripts.exit_rules_eval as x
+    c = np.array([100.0] * 20); h = c + 0.5; l = c - 0.5; o = c.copy()
+    h2, l2 = h.copy(), l.copy(); h2[3], l2[3] = 120, 80           # bar 3 touches both levels
+    net, out, hrs = x.simulate(o, h2, l2, c, 1, 1, 5.0, (1.5, 3.0, None, 10))
+    assert (out, hrs) == ("STOP", 2) and abs(net - (-7.5 - x.COST_PP)) < 1e-9, "both touched = stop, at its level"
+    h3 = h.copy(); h3[4] = 116
+    net, out, hrs = x.simulate(o, h3, l, c, 1, 1, 5.0, (1.5, 3.0, None, 10))
+    assert out == "TARGET" and abs(net - (15 - x.COST_PP)) < 1e-9
+    net, out, hrs = x.simulate(o, h, l, c, 1, -1, 5.0, (None, None, None, 10))
+    assert (out, hrs) == ("TIME", 10) and abs(net + x.COST_PP) < 1e-9, "a flat path pays only the cost"
+    up = np.array([100, 100, 104, 108, 112, 109, 104, 100, 96, 90] + [90] * 10, float)
+    net, out, hrs = x.simulate(up, up + 0.1, up - 0.1, up, 1, 1, 4.0, (1.5, None, 1.5, 15))
+    # best close 112 at bar 4 -> trail 106 from bar 5; bar 6 low 103.9 hits it at 106
+    assert (out, hrs) == ("TRAIL", 5) and abs(net - (6 - x.COST_PP)) < 1e-9, (out, hrs, net)
+    assert x.simulate(up, up, up, up, 15, 1, 4.0, (1.5, None, 1.5, 15)) is None, "no exit inside the data"
+    idx = pd.date_range("2024-01-01 00:00", periods=24 * 5, freq="h")
+    df = pd.DataFrame({"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0}, index=idx)
+    t = x.trades(df, "2024-01-02 00:00", "2024-01-04 23:00")
+    e0 = t[t.rule == "E0"]
+    assert set(e0.entry.dt.hour) == {0, 8, 16} and set(e0.side) == {"LONG", "SHORT"}
+    assert e0.entry.min() == pd.Timestamp("2024-01-02 00:00"), "entry at the close of the 00:00 bar"
+    assert t[t.rule == "E5"].empty and t.attrs["dropped"] > 0, "a 168h hold cannot exit inside 3 days"
+    assert len(e0) == 2 * len(e0.entry.unique()) and e0.entry.max() <= pd.Timestamp("2024-01-03 23:00"), \
+        "a 24h trade must exit by the period's last bar"
+    a = x.atr_unit(df.high.to_numpy(), df.low.to_numpy(), df.close.to_numpy(), 20)
+    assert abs(a - 2.0 * x.SCALE) < 1e-9, "ATR(14) of 2.0 range bars, x sqrt 24"
+    mk = lambda net: pd.DataFrame({"rule": list(x.RULES) * 2, "net": [net] * 12, "side": ["LONG"] * 12,
+                                   "outcome": ["TIME"] * 12, "hours": [24] * 12,
+                                   "entry": pd.Timestamp("2024-03-01")})
+    cells = {(cn, y): mk(0.1 if i < 12 else -0.1) for i, (cn, y) in enumerate(x.DISCOVERY)}
+    d = x.discovery(cells)
+    assert d["verdict"] == "SELECTED" and all(r["positive_cells"] == 12 for r in d["rules"].values())
+    cells = {(cn, y): mk(0.1 if i < 11 else -0.1) for i, (cn, y) in enumerate(x.DISCOVERY)}
+    assert x.discovery(cells)["verdict"] == "FAIL", "11 of 18 positive cells is not enough"
+    days = pd.date_range("2026-01-01", periods=60)
+    conf = {cn: pd.DataFrame({"rule": "E4", "net": 0.3, "entry": days, "side": "LONG", "outcome": "TIME",
+                              "hours": 24}) for cn in x.COINS}
+    assert x.confirmation(conf, "E4")["verdict"] == "PASS"
+    conf = {cn: v.assign(net=0.3 if i < 5 else -0.1) for i, (cn, v) in enumerate(conf.items())}
+    assert x.confirmation(conf, "E4")["verdict"] == "FAIL", "5 of 9 positive coins is not enough"
+
+
+def test_macro_cross_asset_timing_dates_and_verdicts_follow_the_hmk_prereg():
+    """H-MK (prereg 2026-11-28-macro-cross-asset): a print on trading day D (dated in the
+    exchange's zone) meets BTC from D+1's open; Holm over the four features; WRONG-WAY needs
+    the confirmation CI on the opposite side."""
+    import numpy as np
+    import pandas as pd
+    import scripts.macro_cross_asset_ic as m
+    from datetime import date
+    # GC=F's session opens 18:00 New York the evening before: 2024-03-04 22:00 UTC is 03-04 in
+    # New York, but the bar belongs to that session's date as Yahoo stamps it (exchange zone).
+    ts_ny_evening = int(pd.Timestamp("2024-03-04 23:00", tz="UTC").timestamp())
+    fake = lambda url, params: {"chart": {"result": [{"meta": {"exchangeTimezoneName": "America/New_York"},
+                                "timestamp": [ts_ny_evening], "indicators": {"quote": [{"close": [2100.0]}]}}]}}
+    assert list(m.fetch_yahoo("GC=F", get=fake).index) == [date(2024, 3, 4)], "dated in New York, not UTC"
+    s = pd.Series({date(2024, 1, 1): 100.0, date(2024, 1, 2): 101.0, date(2024, 1, 5): 99.99})
+    btc = pd.DataFrame({"open": [10, 20, 30, 40, 50, 60, 70, 80.0], "close": [11, 22, 33, 44, 55, 66, 77, 88.0]},
+                       index=[date(2024, 1, d) for d in range(1, 9)])
+    f = m.frame(s, btc)
+    assert list(f.index) == [date(2024, 1, 2), date(2024, 1, 5)]
+    r = f.loc[date(2024, 1, 2)]
+    assert abs(r.x - 1.0) < 1e-9 and abs(r.r24 - 10.0) < 1e-9 and abs(r.r72 - (55 / 30 - 1) * 100) < 1e-9, \
+        "the 01-02 print meets BTC from 01-03's open: 24h to its close, 72h to 01-05's close"
+    assert abs(f.loc[date(2024, 1, 5)].x - (99.99 / 101 - 1) * 100) < 1e-9, "a change spans the gap since the last print"
+    assert len(m.frame(s, btc.iloc[:7])) == 1, "a print whose 72h return is incomplete is dropped"
+    x = np.arange(200.0); y = x + np.random.default_rng(0).normal(0, 5, 200)
+    ic, ci, p = m.boot(x, y, +1)
+    assert ic > 0.9 and ci[0] > 0.8 and p == 0.0
+    assert m.boot(x, y, -1)[2] == 1.0, "every bootstrap IC is on the wrong side for an expected negative"
+    st = {"dxy_chg": {"sign": -1, "disc_ic": -0.05, "conf_ic": -0.06, "conf_ci": (-0.10, -0.02), "conf_p": 0.004},
+          "spx_chg": {"sign": +1, "disc_ic": 0.04, "conf_ic": 0.05, "conf_ci": (0.00, 0.09), "conf_p": 0.030},
+          "gold_chg": {"sign": -1, "disc_ic": -0.02, "conf_ic": 0.08, "conf_ci": (0.03, 0.12), "conf_p": 0.999},
+          "vix_chg": {"sign": +1, "disc_ic": 0.01, "conf_ic": -0.01, "conf_ci": (-0.05, 0.03), "conf_p": 0.700}}
+    v = m.verdicts(st)
+    assert v == {"dxy_chg": "PASS", "spx_chg": "INCONCLUSIVE", "gold_chg": "WRONG-WAY", "vix_chg": "FAIL"}, \
+        f"{v}: 0.030 > 0.05/3 stops Holm after DXY"
+    assert m.FEATURES["dxy_chg"][1] == -1 and m.FEATURES["spx_chg"][1] == 1 and m.EVENTS["spx_chg"][1] == 0.5
+
+
+def test_hf4_replication_window_and_verdict_follow_the_prereg():
+    """H-F4 (prereg 2026-11-28-hf4-replication): H-F's own frame on the new window, warm-up
+    from 08-23 feeding only the z-score, a pooled IC with one shared block draw, and PASS
+    needing CI below 0 with 4 of 6 symbols negative."""
+    import os, tempfile
+    import numpy as np
+    import pandas as pd
+    import scripts.hf4_replication as r
+    import scripts.fetch_futures_history as ff
+    assert ff.START.year == 2020 and ff.END.month == 8, "the fetcher's defaults stay H-F's window"
+    idx = pd.date_range(r.LOAD_FROM, r.LOAD_TO, freq="h")
+    ms = ((idx - pd.Timestamp("1970-01-01")) // pd.Timedelta(milliseconds=1)).to_numpy()
+    rng = np.random.default_rng(3)
+    d = tempfile.mkdtemp()
+    for sym in ("AAAUSDT", "BBBUSDT"):
+        px = 100 * np.exp(np.cumsum(rng.normal(0, 0.003, len(idx))))
+        basis = np.empty(len(idx))
+        basis[:] = 0.0
+        basis[:-24] = -(np.log(px[24:] / px[:-24])) * 10          # high basis before a fall
+        mark = px * (1 + basis / 100)
+        os.makedirs(os.path.join(d, sym))
+        pd.DataFrame({"open_time": ms, "open": mark, "high": mark, "low": mark, "close": mark}).to_csv(os.path.join(d, sym, "mark_1h.csv"), index=False)
+        pd.DataFrame({"open_time": ms, "open": px, "high": px, "low": px, "close": px}).to_csv(os.path.join(d, sym, "index_1h.csv"), index=False)
+        pd.DataFrame({"open_time": ms, "open": px, "high": px, "low": px, "close": px, "volume": 10.0,
+                      "close_time": ms, "quote_volume": 1.0, "trades": 1, "taker_buy_volume": 5.0}).to_csv(os.path.join(d, sym, "perp_1h.csv"), index=False)
+        pd.DataFrame({"funding_time": ms[::8], "funding_rate": 0.0001}).to_csv(os.path.join(d, sym, "funding.csv"), index=False)
+    frames = {}
+    for sym in ("AAAUSDT", "BBBUSDT"):
+        f, health = r.load_symbol(os.path.join(d, sym))
+        assert f.index.min() == r.WIN_FROM and f.index.max() == r.WIN_TO, "warm-up rows never scored"
+        assert f["z_basis_pct"].iloc[0] == f["z_basis_pct"].iloc[0], "the first window hour has a z-score"
+        frames[sym] = f
+    ic, per, ci = r.pooled(frames, "basis_pct", n_boot=200)
+    assert ic < -0.3 and ci[1] < 0 and all(v < 0 for v in per.values())
+    assert r.verdict(-0.05, {s: -0.05 for s in "abcdef"}, (-0.09, -0.01)) == "PASS"
+    assert r.verdict(-0.05, {s: (-0.05 if i < 3 else 0.01) for i, s in enumerate("abcdef")}, (-0.09, -0.01)) == "INCONCLUSIVE"
+    assert r.verdict(-0.05, {s: -0.05 for s in "abcdef"}, (-0.12, 0.02)) == "INCONCLUSIVE"
+    assert r.verdict(0.01, {s: 0.01 for s in "abcdef"}, (-0.05, 0.07)) == "FAIL"
+
+
+def test_dashboard_shows_the_trial_databases_while_arms_from_is_unset():
+    """2026-11-28: during the multi-arm trial the dashboard reads the trial twins (what the cron
+    writes now), says so, and labels every AI account by its own method, not "Claude + engine"."""
+    import json, os, tempfile
+    from datetime import UTC, datetime
+    from agents import dashboard as dsh
+    from agents import scanner as sc
+    d = tempfile.mkdtemp()
+    con = sc.connect(os.path.join(d, "scanner_trial.db"))
+    con.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES (?,?,?)",
+                ("2026-11-28T21:05:12+00:00", "2026-11-28T21:00:00+00:00",
+                 json.dumps({"prompt": "v3", "bar_closed_utc": "2026-11-28 21:00", "coins": {}})))
+    con.commit(); con.close()
+    sc.connect(os.path.join(d, "scanner.db")).close()                 # the scored one, empty
+    h, saved, path = _temp_history_db()
+    try:
+        assert sc.ARMS_FROM is None
+        f = dsh.collect(dsh.ROOT, path, os.path.join(d, "scanner.db"), datetime(2026, 11, 28, 21, 10, tzinfo=UTC),
+                        lambda cmd: "active")
+    finally:
+        _restore_history_db(h, saved, path)
+    assert f["scanner_trial"] and (f["scanner"] or {}).get("last"), "the trial twin is read, not the empty scored db"
+    board = dsh._board(f)
+    assert "uji coba, tidak dinilai" in board and "Claude + skor engine" not in board
+    assert "Claude Opus 5.5 memilih koin, berpikir dalam" in board and "Gemini 3.8 Flash memilih koin, berpikir singkat" in board
 
 
 def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures():
@@ -7302,7 +7461,7 @@ def test_dashboard_method_tabs_open_with_how_it_works_and_summary_links():
     from config import RISK_CONFIG
     assert (f'{RISK_CONFIG["max_position_hours"]} jam (futures) atau {RISK_CONFIG["max_position_hours_spot"]} '
             f'jam (spot)') in pane(page, "btc"), "the time caps come from config, as the cards use"
-    assert "Cara kerja Scanner Claude" in pane(page, "koin") and "lebih baik dari undian" in pane(page, "koin")
+    assert "Cara kerja Scanner AI" in pane(page, "koin") and "lebih baik dari undian" in pane(page, "koin")
     summary = pane(page, "ringkasan")
     assert 'data-tab="btc"' in summary and "TP1 tercapai" in summary, "the summary links each position to its tab"
     assert "+6,25%" in summary, "after TP1 the summary line shows the closed half too, not only the open one"
@@ -8283,6 +8442,10 @@ if __name__ == "__main__":
     run("gemini adapter: thinking billed, 2027 price", test_llm_gemini_adapter_counts_thinking_as_output_and_prices_by_date)
     run("H-MA four arms: one prompt, trial first",  test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from)
     run("H-MA scorer: bootstrap p, Holm, eligibility", test_multiarm_holm_and_bootstrap_p_follow_the_prereg)
+    run("dashboard: trial databases while in trial", test_dashboard_shows_the_trial_databases_while_arms_from_is_unset)
+    run("H-EX exit rules: mechanics and verdicts",   test_exit_rules_mechanics_and_verdicts_follow_the_hex_prereg)
+    run("H-MK macro: timing, exchange dates, Holm",  test_macro_cross_asset_timing_dates_and_verdicts_follow_the_hmk_prereg)
+    run("H-F4 replication: window, pooled IC, verdict", test_hf4_replication_window_and_verdict_follow_the_prereg)
     run("H-SC4 consensus: same bar/coin/side, verdict", test_scanner_eval_consensus_is_same_bar_coin_and_side_and_its_verdict_needs_both_criteria)
     run("prompt v3: market, macro, open positions",  test_scanner_v3_market_macro_and_open_positions_reach_the_prompt)
     run("random arm: count-matched, seeded, no model", test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures)

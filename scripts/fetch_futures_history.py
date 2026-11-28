@@ -42,8 +42,8 @@ def _get(session, path, params):
     raise RuntimeError(f"{path} failed after retries: {r.status_code} {r.text[:200]}")
 
 
-def klines(session, path, key, header, out, symbol="BTCUSDT"):
-    rows, start, end = [], _ms(START), _ms(END)
+def klines(session, path, key, header, out, symbol="BTCUSDT", start_dt=None, end_dt=None):
+    rows, start, end = [], _ms(start_dt or START), _ms(end_dt or END)
     while start <= end:
         batch = _get(session, path, {key: symbol, "interval": "1h", "startTime": start,
                                      "endTime": end, "limit": 1500})
@@ -59,8 +59,8 @@ def klines(session, path, key, header, out, symbol="BTCUSDT"):
     return len(rows)
 
 
-def funding(session, out, symbol="BTCUSDT"):
-    rows, start, end = [], _ms(START) - 8 * HOUR_MS, _ms(END)
+def funding(session, out, symbol="BTCUSDT", start_dt=None, end_dt=None):
+    rows, start, end = [], _ms(start_dt or START) - 8 * HOUR_MS, _ms(end_dt or END)
     while start <= end:
         batch = _get(session, "/fapi/v1/fundingRate", {"symbol": symbol, "startTime": start,
                                                        "endTime": end, "limit": 1000})
@@ -80,18 +80,22 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--symbol", default="BTCUSDT")
+    ap.add_argument("--start", help="UTC 'YYYY-MM-DD HH:MM' (default: H-F's window start)")
+    ap.add_argument("--end", help="UTC 'YYYY-MM-DD HH:MM', the last hour fetched (default: H-F's)")
     args = ap.parse_args()
     out, sym = Path(args.out), args.symbol
+    parse = lambda v: datetime.strptime(v, "%Y-%m-%d %H:%M").replace(tzinfo=UTC) if v else None
+    span = {"start_dt": parse(args.start), "end_dt": parse(args.end)}     # H-F4 (2026-11-28)
     out.mkdir(parents=True, exist_ok=True)
     s = requests.Session()
     s.headers["User-Agent"] = "curl/8.4"
     ohlc = ["open_time", "open", "high", "low", "close"]
-    print("mark", klines(s, "/fapi/v1/markPriceKlines", "symbol", ohlc, out / "mark_1h.csv", sym))
-    print("index", klines(s, "/fapi/v1/indexPriceKlines", "pair", ohlc, out / "index_1h.csv", sym))
+    print("mark", klines(s, "/fapi/v1/markPriceKlines", "symbol", ohlc, out / "mark_1h.csv", sym, **span))
+    print("index", klines(s, "/fapi/v1/indexPriceKlines", "pair", ohlc, out / "index_1h.csv", sym, **span))
     print("perp", klines(s, "/fapi/v1/klines", "symbol",
                          ohlc + ["volume", "close_time", "quote_volume", "trades",
-                                 "taker_buy_volume"], out / "perp_1h.csv", sym))
-    print("funding", funding(s, out / "funding.csv", sym))
+                                 "taker_buy_volume"], out / "perp_1h.csv", sym, **span))
+    print("funding", funding(s, out / "funding.csv", sym, **span))
 
 
 if __name__ == "__main__":

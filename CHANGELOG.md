@@ -4,6 +4,127 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-28 — dashboard + alarm fixes for the multi-arm trial
+
+Found on the live page after the deploy at `bb88c4e`, which showed "5 masalah".
+
+**Fixes:**
+- **False backup alarm.** The five new trial databases were flagged "backup tidak ada" one
+  hour after they were created, by the dashboard and by the hourly Telegram alarm. A scanner
+  database whose first cycle is younger than one backup cycle (`MAX_FILE_AGE_H`) is no longer
+  checked until it has met a 03:00 backup.
+- **The trial was invisible.** The dashboard read the empty scored databases. It now reads
+  the databases the cron writes now (`arm_db`): the trial twins before `ARMS_FROM`, the scored
+  ones from it. The trial is labelled "uji coba, tidak dinilai".
+- **Stale labels:**
+  - three AI accounts said "Claude + skor engine bot BTC", and each now shows its own method;
+  - "Tiga akun" is now four AIs plus random;
+  - "Claude memilih dari 9 koin" is now "4 AI memilih dari 9 koin";
+  - "Biaya Claude API" is now "Biaya AI (Claude + Gemini)";
+  - "Cara kerja Scanner Claude" is now "Scanner AI".
+- The technical detail lists calls, failures and cost for every AI arm, not only Claude low.
+
+**Tests:**
+- `test_dashboard_shows_the_trial_databases_while_arms_from_is_unset` (new);
+- the alarm test now covers a young database;
+- the four-arm test no longer reads the workstation's `.env`;
+- 369/370 pass. The one failure is the pre-existing `resting orders` test.
+
+**Deploy:** `git pull` and restart `spotsignal-dash`. The bot is untouched.
+
+---
+
+## 2026-11-28 — prereg: run-6 engine changes (H-R6)
+
+`docs/superpowers/specs/2026-11-28-run6-engine-prereg.md`, written before any run-6 cycle.
+
+**Part A (design decisions, base engine):**
+- **A1:** S&P moves to its own `sp500` checkpoint and is disabled (H-MK WRONG-WAY).
+  Ceilings become 23.25 / 21.25.
+- **A2:** the F&G ≥ 80 SELL +1.5 bonus is removed (H-FG2: greed comes before better returns).
+- **A3:** DXY and gold are unchanged.
+
+**Part B (live variants on run 6, Holm over 3 tests):**
+- `run5_sp500` (H-R6-N);
+- `sp500_flip` (H-R6-S);
+- `no_dxy_gold` (H-R6-DG).
+
+Scored on 60 days of run-6 futures cycles, like H-VR.
+
+**Earliest clean start:** 2027-02-18 18:00 UTC, after H-VG. Nothing is built or deployed
+yet. The instrument is listed in the prereg, to be built test-first before run 6.
+
+---
+
+## 2026-11-28 — results: H-F4, basis and funding after August INCONCLUSIVE (pooled IC ≈ 0; BTC flips sign)
+
+This replicates H-F's z168 IC on fresh data: 2026-08-30 to 11-26, six perps. The prereg and
+instrument were committed (`d9fadc7`) before the fetch. The fetch ran on the VPS in `/tmp`,
+read-only, and was cleaned up.
+
+**Results:**
+- basis: pooled IC −0.002, CI [−0.071, +0.028];
+- funding: pooled IC −0.012, CI [−0.107, +0.027];
+- BTC alone is +0.08 / +0.11, the opposite of H-F.
+
+**Conclusion:** no current evidence either way, so no change. H-F's earlier case for
+neutralising the engine's bullish basis reading stands. Results are in
+`docs/superpowers/specs/2026-11-28-hf4-replication-results.md`.
+
+---
+
+## 2026-11-28 — results: H-MK, the S&P 500 condition is WRONG-WAY; DXY, gold and VIX INCONCLUSIVE
+
+The first test of the engine's cross-asset inputs. `backtest.py` scores them NEUTRAL, and the
+entry results had called them unhistoried, but Yahoo has daily history. Pre-registered in
+`docs/superpowers/specs/2026-11-28-macro-cross-asset-prereg.md`; results are in
+`2026-11-28-macro-cross-asset-results.md`.
+
+**Method:** the daily change on day D against BTC from D+1's open, 24h. Discovery 2018–22,
+confirmation 2023–26, Holm over the 4 features.
+
+**S&P 500 is WRONG-WAY:**
+- IC −0.035 in discovery, −0.062 in confirmation, CI [−0.115, −0.015];
+- negative in 8 of 10 years;
+- in confirmation, BTC runs **+0.36 pp** above the mean after S&P-down days.
+
+The engine adds to SELL on those days, which is backwards.
+
+**The others:**
+- VIX is positive but fails Holm. It is the same effect seen from the other side.
+- DXY flips sign between the periods.
+- Gold is about 0.
+
+**Licensed:** pre-register flipping or neutralising condition 10 for the next run, and treat
+DXY and gold as candidates to neutralise (an owner decision). Nothing changes during the run.
+
+---
+
+## 2026-11-28 — results: H-EX FAIL (no exit rule makes random entries profitable; books keep E0)
+
+Run under `docs/superpowers/specs/2026-11-28-exit-rules-prereg.md`, where the prereg
+(`f8eb406`) and the instrument (`3dc43d8`) were committed before the run. Results are in
+`2026-11-28-exit-rules-results.md`.
+
+**Setup:**
+- 9 coins on 1h bars, entries at 00/08/16 UTC in both directions, 6 exit rules, about 39k
+  trades per rule.
+- Discovery: 2024–2025 cells.
+
+**Discovery result:**
+- No rule reached 12 of 18 positive cells. The best were the trailing rules E5 (6/18,
+  −0.092 pp) and E4 (2/18, −0.094 pp).
+- Their gains came from the market's direction: LONGs gained in 2024–25 and lost in 2026.
+- Confirmation did not run, per the prereg.
+
+**Also found:**
+- E0, the books' rule, reaches its target in 0.9% of trades.
+- Symmetric rules net exactly −cost by construction, because of the direction pair.
+
+**Conclusion:** profit must come from the entry (H-MA), not from the exit. No book change.
+
+---
+
 ## 2026-11-28 — scanner: four AI arms (Claude Opus 5.5 / Gemini 3.8 Flash × low / high) + random, H-MA
 
 Owner: "tidak ada anggaran maksimum. prioritasku menghasilkan profit". The owner chose

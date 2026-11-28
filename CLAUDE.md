@@ -35,6 +35,14 @@ nothing; missing data costs the run.
     - H-SR2: trader-style HTF zones, 4 of 10 cells.
   - The BTC bot's rules on the scanner's 8 altcoins (H-EA) failed: 9 of 16 cells against a
     mirror twin, netting +0.02% per trade.
+  - **Closed 2026-11-28:** exit rules alone (H-EX) failed. On random entries in both
+    directions over the 9 scanner coins, no stop/target/trailing rule reached 12 of 18
+    positive cells. The trailing rules' gains were the market's direction.
+  - **Closed 2026-11-28:** cross-asset inputs (H-MK).
+    - The S&P 500 condition is **WRONG-WAY**: a falling S&P comes before a better BTC day.
+    - DXY, gold and VIX are INCONCLUSIVE.
+  - **Closed 2026-11-28:** basis and funding after August (H-F4) are INCONCLUSIVE. The
+    pooled IC is about 0, and BTC flipped sign. H-F's effect is not visible on fresh data.
 
 So the route to profit is probably **not** retuning existing weights, thresholds or
 gates. That has been tried, and it produced the noise-fitted values above.
