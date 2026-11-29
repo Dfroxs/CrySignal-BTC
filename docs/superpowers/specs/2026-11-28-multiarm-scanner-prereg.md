@@ -131,3 +131,26 @@ nothing. Error share above 20% over 7 days stops that arm.
 - The dashboard shows all five accounts.
 
 All of this is committed before the first call with these configurations.
+
+## Addendum 2026-11-29: scored on counts, not on day 90 (written in the trial, before ARMS_FROM)
+
+**The flaw.** Read in the trial, before any window existed:
+- this prereg scored H-MA at ARMS_FROM + 90 days;
+- it also required ≥ 90 UTC days carrying a pick per arm;
+- inside a 90-day window, that means every single day must hold a pick.
+
+The trial shows Claude low and Gemini high picking in about 14% of cycles, about 3 picks a
+day. One empty day would make an arm INCONCLUSIVE by construction. The design error was found
+from pick rates only. No return was looked at.
+
+**The fix:**
+- **When:** H-MA is scored once, at the first scoring day on which **every** AI arm has
+  ≥ 90 UTC days carrying a LONG/SHORT pick and ≥ 300 such picks (the eligibility counts
+  above), or at **ARMS_FROM + 180 days**, whichever comes first. The counts are the
+  dashboard's `_v2_days`, error-free cycles of the current prompt from `WINDOW_FROM`.
+- **Window:** every cycle from ARMS_FROM up to the scoring run whose 24h return is complete.
+- **Eligibility per arm is unchanged** (90 days, 300 picks, error share ≤ 20%). An arm short
+  of it on the scoring date is INCONCLUSIVE and leaves its Holm family, as before.
+- **Unchanged:** every statistic, family, α, Holm, and the consensus and thinking minimums.
+
+The 1-month checkpoint is unchanged.

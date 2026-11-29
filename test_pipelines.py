@@ -4642,6 +4642,13 @@ def test_scoring_day_runs_each_test_once_when_due_and_never_early():
     send = lambda t: sent.append(t) or True
     jan = datetime(2027, 1, 10, tzinfo=UTC)
     assert sd.run_due(jan, facts, state, root, run=run, send=send) == [], "nothing due in January"
+    # H-MA addendum 2026-11-29: due once every arm has its counts, or at the 180-day bound
+    entry = {k: due for k, _, due, _ in sd.tests(facts)}
+    met = dict(facts, arms_counts={"claude_low": (90, 300), "gemini_low": (95, 900)}, arms_counts_met=True)
+    short = dict(facts, arms_counts={"claude_low": (89, 300), "gemini_low": (95, 900)}, arms_counts_met=False)
+    assert entry["H-MA"](met, jan)[0] and not entry["H-MA"](short, jan)[0], "counts decide before the bound"
+    assert entry["H-MA"](short, datetime(2027, 3, 1, tzinfo=UTC))[0], "the bound decides when counts lag"
+    assert "89/90 hari" in entry["H-MA"](short, jan)[1]
     assert sd.run_due(jan, dict(facts, arms_due=None), state, root, run=run, send=send) == [], \
         "in the trial (no ARMS_FROM) H-MA is never due"
     mar = datetime(2027, 3, 2, tzinfo=UTC)              # after every dated test and H-MA's date
@@ -8091,7 +8098,7 @@ def test_dashboard_reads_only_binds_locally_and_survives_a_broken_panel():
             scm.ARMS_FROM = saved_af
         low, gem = tp["Claude low vs rata-rata 9 koin"], tp["Gemini low vs rata-rata 9 koin"]
         assert (low["have"], low["picks"]) == (3, (3, 300)), "v1 cycles and NONE are not counted"
-        assert gem["have"] == 2 and str(low["eta"].date()) == "2027-02-16"
+        assert gem["have"] == 2 and str(low["eta"].date()) == "2027-05-17", "the latest bound: ARMS_FROM + 180 days"
         assert tp["Claude high vs rata-rata 9 koin"]["have"] == 0, "an arm without a database counts 0"
         assert tp["Veto Claude untuk bot BTC"]["need"] == 90
         assert dsh.issues({"host": {"services": {"bot": "active"}}, "db": {"last_cycle_age_min": 5,
