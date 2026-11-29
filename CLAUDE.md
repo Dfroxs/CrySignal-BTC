@@ -295,7 +295,7 @@ that are indistinguishable.
 
 ## Other processes on the VPS (read `PAPER_RUN.md` for their state)
 
-- **Scanner** (`agents/scanner.py`, cron `:05`): prompt v3 to two AI arms plus random (the
+- **Scanner** (`agents/scanner.py`, cron `:05`): prompt v4 (forced ranking of all coins; the top `TOP_K` = 2 are the picks, addendum d) to two AI arms plus random (the
   high-effort arms were stopped 2026-11-29 by the owner, addendum c, and the text below still describes all four)
   (H-MA, `docs/superpowers/specs/2026-11-28-multiarm-scanner-prereg.md`). Each arm has a
   futures and a spot demo book of $1,000:
@@ -310,7 +310,7 @@ that are indistinguishable.
   The hybrid arm (Claude + engine score, H-SC2) stopped 2026-11-28 and is never scored.
   `scanner_hybrid.db` stays as history and in the backups; `--hybrid` still runs it.
 
-  `WINDOW_FROM` (2026-12-01 00:00 UTC, = `ARMS_FROM`) is the one boundary for the books' balances and the
+  `WINDOW_FROM` (set together with `ARMS_FROM` after the v4 trial) is the one boundary for the books' balances and the
   H-SC and H-SCD windows. Older positions are "carried": they run out but count in
   no balance, and they hold their coin's slot. To move the boundary again, change that one
   constant, add prereg addenda, and wrap fixture-dated tests with `_before_scanner_reset`.
@@ -321,7 +321,7 @@ that are indistinguishable.
   - **The alarm and the ops report watch only the databases the cron currently writes**
     (`active_db_names`).
   - **It is set,** together with `WINDOW_FROM`, only after every arm's health gates pass.
-    They passed 2026-11-29, so it is 2026-12-01 00:00 UTC (addendum b).
+    The v3 trial passed 2026-11-29 (addendum b), but prompt v4 (addendum d) reset it to None for its own trial.
   - **Without `GEMINI_API_KEY`** the Gemini arms are skipped.
 - **Dashboard** (`agents/dashboard.py`, user unit `spotsignal-dash`, `127.0.0.1:8080`, read-only):
   - tabs per method, each with a "Cara kerja" box;
