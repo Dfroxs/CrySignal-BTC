@@ -53,7 +53,7 @@ def tests(facts):
         # cycles by H-MA (prereg 2026-11-28-multiarm-scanner): scored once, ARMS_FROM + 90 days.
         # Addendum 2026-11-29: once every arm has 90 days with picks and 300 picks, or at
         # ARMS_FROM + 180 days, whichever comes first.
-        ("H-MA", "4 konfigurasi AI vs acak (seleksi, profit, thinking, konsensus)",
+        ("H-MA", "Claude low & Gemini low vs acak (seleksi, profit)",
          lambda f, now: (f.get("arms_due") is not None and (f.get("arms_counts_met") or now >= f["arms_due"]),
                          (f'jendela mulai {f["arms_from"]}; ' + ", ".join(
                              f"{k} {d}/90 hari {p}/300" for k, (d, p) in (f.get("arms_counts") or {}).items())

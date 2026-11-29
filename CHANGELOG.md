@@ -4,6 +4,26 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-29 — H-MA: both high-effort arms stopped before the window (owner, addendum c)
+
+**The owner's call,** made before ARMS_FROM and from the trial's cost and latency only. No
+return was looked at. Claude high was the dearest arm at $0.44 a day; Gemini high was the
+slowest, with a median of 23.6 s, at $0.31 a day.
+
+**What changed:**
+- `agents/scanner.py`: `ARMS` now holds claude_low and gemini_low. The two others move to
+  `STOPPED_ARMS`, kept for reference.
+- `scripts/multiarm_eval.py`: `THINKING_PAIRS = ()` and `CONSENSUS = None`, so H-MA-T and
+  H-MA-C are not run. Selection and profit are now 2 tests per family under Holm.
+- `agents/dashboard.py`: the board shows three accounts (Claude low, Gemini low, random).
+- `agents/scoring_day.py`: the H-MA label.
+- **Alarm, ops report, scoring-day counts:** they follow `ARMS` and `active_db_names`
+  without any change. The trial databases stay in the backups.
+- **Tests:** updated. The four-arm `main()` test now pins `ARMS_FROM = None`, so it no
+  longer depends on today's date.
+
+**Effect:** AI cost falls from about $1.10 to about $0.35 a day.
+
 ## 2026-11-29 — H-MA trial passed; the scored window opens 2026-12-01 00:00 UTC
 
 **Trial result.** After 24 trial cycles, every arm passed the health gates (prereg addendum

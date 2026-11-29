@@ -295,7 +295,8 @@ that are indistinguishable.
 
 ## Other processes on the VPS (read `PAPER_RUN.md` for their state)
 
-- **Scanner** (`agents/scanner.py`, cron `:05`): prompt v3 to four AI arms plus random
+- **Scanner** (`agents/scanner.py`, cron `:05`): prompt v3 to two AI arms plus random (the
+  high-effort arms were stopped 2026-11-29 by the owner, addendum c, and the text below still describes all four)
   (H-MA, `docs/superpowers/specs/2026-11-28-multiarm-scanner-prereg.md`). Each arm has a
   futures and a spot demo book of $1,000:
   - Claude Opus 5.5, effort low (`scanner.db`) and high (`scanner_claude_high.db`);

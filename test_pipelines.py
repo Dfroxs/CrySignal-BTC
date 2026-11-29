@@ -7048,8 +7048,8 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
     from types import SimpleNamespace as NS
     from agents import scanner as s
     assert [(k, p, m, e) for k, _, _, p, m, e in s.ARMS] == [
-        ("claude_low", "anthropic", "claude-opus-5-5", "low"), ("claude_high", "anthropic", "claude-opus-5-5", "high"),
-        ("gemini_low", "gemini", "gemini-3.8-flash", "low"), ("gemini_high", "gemini", "gemini-3.8-flash", "high")]
+        ("claude_low", "anthropic", "claude-opus-5-5", "low"), ("gemini_low", "gemini", "gemini-3.8-flash", "low")]
+    assert [a[0] for a in s.STOPPED_ARMS] == ["claude_high", "gemini_high"], "stopped by addendum 2026-11-29c"
     get, now = _scanner_get(n_bars=600)
     snap = s.snapshot(now, get)
     seen = []
@@ -7062,22 +7062,19 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
     u = os.path.join(d, "u.jsonl")
     for key, *_ in s.ARMS:
         assert s.run_once(ask, get, os.path.join(d, key + ".db"), now, u, snap=snap, arm=key)
-    assert [x[:3] for x in seen] == [("anthropic", "claude-opus-5-5", "low"), ("anthropic", "claude-opus-5-5", "high"),
-                                     ("gemini", "gemini-3.8-flash", "low"), ("gemini", "gemini-3.8-flash", "high")]
+    assert [x[:3] for x in seen] == [("anthropic", "claude-opus-5-5", "low"), ("gemini", "gemini-3.8-flash", "low")]
     assert len({x[3] for x in seen}) == 1 and seen[0][3] == s.SYSTEM, "one system prompt for every arm"
     assert len({x[4] for x in seen}) == 1, "the same table for every arm (no positions open yet)"
     row = sqlite3.connect(os.path.join(d, "gemini_low.db")).execute("SELECT model, cost_usd FROM scan_cycles").fetchone()
     assert row[0] == "gemini-3.8-flash" and row[1] > 0
-    assert [json.loads(x)["purpose"] for x in open(u)] == ["scanner", "scanner_claude_high",
-                                                          "scanner_gemini_low", "scanner_gemini_high"]
+    assert [json.loads(x)["purpose"] for x in open(u)] == ["scanner", "scanner_gemini_low"]
     assert s.ARMS_FROM == s.WINDOW_FROM == "2026-12-01T00:00:00+00:00", \
         "set after every arm passed its trial gates (H-MA addendum b)"
     saved_af, s.ARMS_FROM = s.ARMS_FROM, None
     try:
         assert s.arm_db("scanner.db", "2026-12-01T00:00:00+00:00", d).name == "scanner_trial.db"
         assert s.active_db_names("2026-12-01T00:00:00+00:00") == {
-            "scanner_trial.db", "scanner_claude_high_trial.db", "scanner_gemini_trial.db",
-            "scanner_gemini_high_trial.db", "scanner_random_trial.db"}
+            "scanner_trial.db", "scanner_gemini_trial.db", "scanner_random_trial.db"}
         s.ARMS_FROM = "2026-12-01T00:00:00+00:00"
         assert s.arm_db("scanner.db", "2026-11-30T23:00:00+00:00", d).name == "scanner_trial.db"
         assert s.arm_db("scanner.db", "2026-12-01T00:00:00+00:00", d).name == "scanner.db"
@@ -7095,18 +7092,19 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
     real_load = dotenv.load_dotenv
     dotenv.load_dotenv = lambda *a, **k: False            # a local .env must not supply a key
     saved_key = os.environ.pop("GEMINI_API_KEY", None)
+    saved_af, s.ARMS_FROM = s.ARMS_FROM, None          # the trial phase, whatever today's date
     try:
         s.main(["--data", d])
-        assert [c[0] for c in calls] == ["claude_low", "claude_high", "random"], "no Gemini key: skipped, no error row"
+        assert [c[0] for c in calls] == ["claude_low", "random"], "no Gemini key: skipped, no error row"
         calls.clear(); os.environ["GEMINI_API_KEY"] = "test"
         s.main(["--data", d])
-        assert [c[:2] for c in calls] == [("claude_low", "scanner_trial.db"), ("claude_high", "scanner_claude_high_trial.db"),
-                                          ("gemini_low", "scanner_gemini_trial.db"), ("gemini_high", "scanner_gemini_high_trial.db"),
+        assert [c[:2] for c in calls] == [("claude_low", "scanner_trial.db"), ("gemini_low", "scanner_gemini_trial.db"),
                                           ("random", "scanner_random_trial.db")], calls
         assert calls[-1][2] == "scanner_trial.db", "random deals Claude low's picks of the same phase"
         calls.clear(); s.main(["--data", d, "--hybrid", "--no-gemini"])
-        assert [c[0] for c in calls] == ["claude_low", "claude_high", "hybrid", "random"], calls
+        assert [c[0] for c in calls] == ["claude_low", "hybrid", "random"], calls
     finally:
+        s.ARMS_FROM = saved_af
         s.run_once, s.snapshot, s.send_digest, s.add_engine_scores = real_run, real_snap, real_digest, real_eng
         dotenv.load_dotenv = real_load
         os.environ.pop("GEMINI_API_KEY", None)
@@ -7222,8 +7220,8 @@ def test_multiarm_holm_and_bootstrap_p_follow_the_prereg():
     ma.holm(fam)
     assert [fam[k]["verdict"] for k in "abc"] == ["INCONCLUSIVE", "INCONCLUSIVE", "FAIL"], \
         "0.020 > 0.05/3 stops Holm at the first test; a mean <= 0 is FAIL"
-    assert [a[0] for a in ma.ARMS] == ["claude_low", "claude_high", "gemini_low", "gemini_high"]
-    assert ma.CONSENSUS == ("claude_high", "gemini_high") and ma.MIN_DAYS == 90 and ma.MIN_PICKS == 300
+    assert [a[0] for a in ma.ARMS] == ["claude_low", "gemini_low"], "high arms stopped (addendum 2026-11-29c)"
+    assert ma.CONSENSUS is None and ma.THINKING_PAIRS == () and ma.MIN_DAYS == 90 and ma.MIN_PICKS == 300
 
 
 def test_exit_rules_mechanics_and_verdicts_follow_the_hex_prereg():
@@ -7377,7 +7375,7 @@ def test_dashboard_shows_the_trial_databases_while_arms_from_is_unset():
         _restore_history_db(h, saved, path)
     assert f["scanner_trial"] and (f["scanner"] or {}).get("last"), "the trial twin is read, not the empty scored db"
     assert "uji coba, tidak dinilai" in board and "Claude + skor engine" not in board
-    assert "Claude Opus 5.5 memilih koin, berpikir dalam" in board and "Gemini 3.8 Flash memilih koin, berpikir singkat" in board
+    assert "Gemini 3.8 Flash memilih koin, berpikir singkat" in board and "berpikir dalam" not in board, "high arms stopped"
 
 
 def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures():
@@ -8124,7 +8122,7 @@ def test_dashboard_reads_only_binds_locally_and_survives_a_broken_panel():
         low, gem = tp["Claude low vs rata-rata 9 koin"], tp["Gemini low vs rata-rata 9 koin"]
         assert (low["have"], low["picks"]) == (3, (3, 300)), "v1 cycles and NONE are not counted"
         assert gem["have"] == 2 and str(low["eta"].date()) == "2027-05-17", "the latest bound: ARMS_FROM + 180 days"
-        assert tp["Claude high vs rata-rata 9 koin"]["have"] == 0, "an arm without a database counts 0"
+        assert "Claude high vs rata-rata 9 koin" not in tp, "stopped arms are not tracked (addendum 2026-11-29c)"
         assert tp["Veto Claude untuk bot BTC"]["need"] == 90
         assert dsh.issues({"host": {"services": {"bot": "active"}}, "db": {"last_cycle_age_min": 5,
                                                                            "last": {}}, "errors": []}) == []

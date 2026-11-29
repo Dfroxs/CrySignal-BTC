@@ -486,8 +486,7 @@ def collect(root, db, scanner_db, now=None, run=None):
     out["scanner_trial"] = ARMS_FROM is None or now.isoformat() < ARMS_FROM
     part("scanner", lambda: scanner_facts(live(Path(scanner_db).name)))
     px = {c["coin"]: c["price"] for c in ((out.get("scanner") or {}).get("coins") or []) if c["price"]}
-    for key, name in (("claude_high", "scanner_claude_high.db"), ("gemini", "scanner_gemini.db"),
-                      ("gemini_high", "scanner_gemini_high.db")):
+    for key, name in (("gemini", "scanner_gemini.db"),):     # high arms stopped (addendum 2026-11-29c)
         part(key, lambda name=name: scanner_facts(live(name), px))
     part("random", lambda: scanner_facts(live("scanner_random.db"), px))
     part("tests", lambda: test_progress(scanner_db, now))
@@ -1131,8 +1130,7 @@ def _health_rows(f, now):
     return rows
 
 
-ARMS = (("scanner", "Claude low", "var(--c1)"), ("claude_high", "Claude high", "var(--c3)"),
-        ("gemini", "Gemini low", "var(--c2)"), ("gemini_high", "Gemini high", "var(--c4)"),
+ARMS = (("scanner", "Claude low", "var(--c1)"), ("gemini", "Gemini low", "var(--c2)"),
         ("random", "Acak", "var(--mute)"))
 BOOKS_LABEL = (("book", "futures"), ("spot_book", "spot"))
 
