@@ -1497,9 +1497,11 @@ def test_progress(scanner_db, now):
         start = _dt(ARMS_FROM)
         for _, label, name, *_ in SCAN_ARMS:
             a = _v2_days(Path(scanner_db).with_name(name))
-            out.append({"name": f"{label} vs rata-rata 9 koin", "detail": "pilihannya lebih baik dari acak, dan untung setelah biaya?",
-                        "have": len(a["days"]) if a else 0, "need": 90, "unit": "hari",
-                        "picks": (a["picks"] if a else 0, 300), "eta": start + timedelta(days=90)})
+            out.append({"name": f"{label} vs rata-rata 9 koin",
+                        "detail": "pilihannya lebih baik dari acak, dan untung setelah biaya? "
+                                  "Dinilai saat semua AI punya 90 hari berisi pilihan + 300 pilihan, paling lambat 180 hari",
+                        "have": len(a["days"]) if a else 0, "need": 90, "unit": "hari berisi pilihan",
+                        "picks": (a["picks"] if a else 0, 300), "eta": start + timedelta(days=180)})
     for name, detail, start, end in FIXED_TESTS:
         total = (end - start).days
         out.append({"name": name, "detail": detail, "have": max(0, min(total, (now - start).days)),

@@ -29,6 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = "./venv/bin/python"
+ARMS_MIN_DAYS, ARMS_MIN_PICKS, ARMS_MAX_DAYS = 90, 300, 180     # H-MA, addendum 2026-11-29
 TELEGRAM_CHARS = 3500
 TIMEOUT_S = 3600
 
@@ -50,9 +51,13 @@ def tests(facts):
     return [
         # H-SC2 stopped 2026-11-28, never scored. H-SC, H-SC3 and H-SC4 are superseded for v3
         # cycles by H-MA (prereg 2026-11-28-multiarm-scanner): scored once, ARMS_FROM + 90 days.
+        # Addendum 2026-11-29: once every arm has 90 days with picks and 300 picks, or at
+        # ARMS_FROM + 180 days, whichever comes first.
         ("H-MA", "4 konfigurasi AI vs acak (seleksi, profit, thinking, konsensus)",
-         lambda f, now: ((f.get("arms_due") is not None and now >= f["arms_due"]),
-                         f'jendela mulai {f["arms_from"]}, dinilai {f["arms_due"]:%d %b %Y}'
+         lambda f, now: (f.get("arms_due") is not None and (f.get("arms_counts_met") or now >= f["arms_due"]),
+                         (f'jendela mulai {f["arms_from"]}; ' + ", ".join(
+                             f"{k} {d}/90 hari {p}/300" for k, (d, p) in (f.get("arms_counts") or {}).items())
+                          + f'; paling lambat {f["arms_due"]:%d %b %Y}')
                          if f.get("arms_due") else "uji coba belum lolos (ARMS_FROM belum diisi)"),
          [[PY, "scripts/multiarm_eval.py", "--data", "data", "--out", f"{out}/H-MA.json"]]),
         # H-SCD (2026-11-19-scanner-diagnosis-prereg.md): discovery right after H-MA is scored;
@@ -93,11 +98,17 @@ def collect_facts(root=ROOT):
     """Counts the count-gated tests wait on. Counts only: no return or verdict is read."""
     from agents.dashboard import _v2_days
     data = Path(root) / "data"
-    from agents.scanner import ARMS_FROM
+    from agents.scanner import ARMS, ARMS_FROM
     pure = _v2_days(data / "scanner.db")
-    due = (datetime.fromisoformat(ARMS_FROM) + timedelta(days=90)) if ARMS_FROM else None
+    due = (datetime.fromisoformat(ARMS_FROM) + timedelta(days=ARMS_MAX_DAYS)) if ARMS_FROM else None
+    counts = {}
+    if ARMS_FROM:
+        for key, _, name, *_ in ARMS:
+            a = _v2_days(data / name)
+            counts[key] = (len(a["days"]), a["picks"]) if a else (0, 0)
+    met = bool(counts) and all(d >= ARMS_MIN_DAYS and p >= ARMS_MIN_PICKS for d, p in counts.values())
     f = {"pure_days": len(pure["days"]) if pure else 0, "pure_picks": pure["picks"] if pure else 0,
-         "arms_from": ARMS_FROM, "arms_due": due,
+         "arms_from": ARMS_FROM, "arms_due": due, "arms_counts": counts, "arms_counts_met": met,
          "flip_events": 0, "run_start": None, "hscd_disc_age_h": None}
     sha = data / "scoring" / "H-SCD-discovery.sha256"
     if sha.exists():
