@@ -1808,11 +1808,12 @@ HOW_BTC = ("Robot berbasis aturan, bukan AI: menghitung sekitar 20 indikator (EM
            "Keluar posisi: SL, TP1 (tutup separuh), TP2, trailing stop, maksimal "
            f'{_RISK["max_position_hours"]} jam (futures) atau {_RISK["max_position_hours_spot"]} jam (spot).',
            "Claude hanya memberi opini (setuju/tidak) dan tidak memutuskan trade.")
-HOW_SCANNER = ("Setiap jam empat AI membaca angka 9 koin yang sama, plus aturan trade dan posisi terbukanya, lalu masing-masing memilih LONG, SHORT, atau tidak sama sekali.",
-               "Empat akun AI: Claude low dan Claude high (Opus 5.5, berpikir singkat vs dalam), Gemini low dan Gemini high (3.8 Flash). Akun Acak adalah pembanding: koinnya diundi, jumlah dan arahnya sama dengan Claude low.",
-               "Semua akun mulai dengan uji coba (tidak dihitung) sampai kecepatan dan error tiap AI terbukti aman.",
+HOW_SCANNER = ("Setiap jam dua AI membaca angka 9 koin yang sama, plus aturan trade dan posisi terbukanya, lalu masing-masing memilih LONG, SHORT, atau tidak sama sekali.",
+               "Dua akun AI: Claude low (Opus 5.5) dan Gemini low (3.8 Flash), keduanya berpikir singkat. Akun Acak adalah pembanding: koinnya diundi, jumlah dan arahnya sama dengan Claude low.",
+               "Claude high dan Gemini high dihentikan 29 Nov sebelum penilaian dimulai (keputusan pemilik, karena biaya dan kecepatan); data uji cobanya disimpan sebagai arsip.",
+               "Penilaian mulai 1 Des 2026 00:00 UTC, setelah uji coba kesehatan lolos. Saldo tiap akun mulai dari $1,000.",
                "Setiap posisi memakai 10% saldo, tanpa leverage, satu SL dan satu target, maksimal 24 jam.",
-               "Yang diuji: AI mana yang memilih lebih baik dari undian, mana yang untung setelah biaya, apakah berpikir lebih dalam membantu, dan apakah pilihan yang disepakati Claude high dan Gemini high lebih baik lagi.")
+               "Yang diuji: AI mana yang memilih lebih baik dari undian, dan mana yang untung setelah biaya.")
 
 
 def _how(title, bullets, method):
