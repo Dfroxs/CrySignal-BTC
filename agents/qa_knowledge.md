@@ -162,6 +162,12 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
     lagi dari $1,000.
   - Penilaian dilakukan begitu semua akun punya 90 hari yang ada pilihannya dan 300 pilihan,
     paling lambat 30 Mei 2027.
+- 2026-11-29 atas keputusan pemilik, Claude high dan Gemini high dihentikan sebelum jendela
+  dimulai.
+  - Dasarnya biaya dan kecepatan saja; untung-rugi tidak dilihat.
+  - Yang diuji sekarang Claude low, Gemini low dan akun acak.
+  - Uji "berpikir dalam" dan uji konsensus tidak dijalankan.
+  - Biaya AI turun dari sekitar $1.10 ke sekitar $0.35 per hari.
 - 2026-11-28 prompt v3: scanner AI sekarang juga melihat aturan trade-nya sendiri (stop,
   target, 24 jam, biaya), posisi yang sedang terbuka di bukunya, tren 4 jam dan harian,
   perubahan funding/OI/L/S/taker, baris pasar (Fear & Greed, dominasi BTC, DXY, S&P, VIX,

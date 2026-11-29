@@ -183,3 +183,32 @@ following midnight removes the race. The trial simply runs one more day, unscore
   in the scored databases is carried.
 
 Nothing else changes.
+
+## Addendum 2026-11-29c: both high-effort arms stopped (owner, before ARMS_FROM)
+
+**Owner, 2026-11-29:** "eksekusi yang tidak efektif dan paling bekerja keras". Asked which arms
+that means, the owner chose **both high arms**: claude_high and gemini_high.
+
+**Basis: cost and latency only, read from the trial's health table.** No return was looked
+at, in the trial or anywhere else.
+- **Claude high** is the dearest arm, at $0.44 a day.
+- **Gemini high** is the slowest, with a median of 23.6 s, and costs $0.31 a day.
+- **Together** they were $0.75 of the trial's $1.10 a day.
+
+**What changes, from ARMS_FROM (2026-12-01 00:00 UTC):**
+- **Arms:** claude_low, gemini_low and random. The high arms make no more calls. Their trial
+  databases stay as history and in the backups.
+- **H-MA-S and H-MA-P:** 2 tests per family, Holm-corrected at one-sided α 0.05. That makes
+  the first threshold 0.025 instead of 0.0125.
+- **H-MA-T (thinking) and H-MA-C (consensus):** not run, because their arms do not exist.
+  They are not FAIL; they were never tested.
+- **The scoring condition** ("every AI arm has 90 days with picks and 300 picks") now means
+  both remaining arms.
+
+**Unchanged:**
+- every statistic, eligibility rule and window date;
+- the 180-day bound (2027-05-30);
+- the random arm, which still deals claude_low's picks;
+- the 1-month checkpoint.
+
+**What a high arm returning would mean:** a new test with its own prereg.
