@@ -639,7 +639,8 @@ BOOK_COST_PP = BOOKS["futures"]["cost_pp"]
 # no balance counts it. Compared as text, the format every scan_* timestamp is stored in.
 # Moved 2026-11-28 (owner, cost): the model went from Opus 5.5 to Sonnet 5.5, and a new model
 # is a new test, so every window and book restarts at the first UTC day of Sonnet cycles.
-# Moved 2026-11-29 (H-MA addendum b): to ARMS_FROM, once every arm passed its trial gates.
+# Moved 2026-11-29 (H-MA addendum b) to the then-planned ARMS_FROM. Prompt v4 (addendum d)
+# reset ARMS_FROM; both move together again after the v4 trial passes.
 WINDOW_FROM = "2026-12-01T00:00:00+00:00"
 
 # Multi-arm window (prereg 2026-11-28-multiarm-scanner). None = phase 0, the trial: every arm,

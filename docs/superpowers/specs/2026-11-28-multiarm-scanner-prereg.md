@@ -267,3 +267,10 @@ The arms stay Claude low, Gemini low and random (addendum c).
 **Reported, never a criterion:** per arm, the Spearman correlation between the rank, signed
 by the lean, and the 24h excess return over all ranked coins. The instrument for it comes
 before scoring day.
+
+**Addendum d, notes (2026-11-29, before any v4 trial cycle):**
+- **Repeat picks.** A coin can be a pick in consecutive hours. Each pick is scored on its own
+  24h return, so picks overlap. The day mean and the 7-day block bootstrap already absorb
+  that dependence. Nothing changes.
+- **H-SCD** (diagnosis, after H-MA, on claude_low) reads the same v4 picks. Its parts and
+  mimics are unchanged: a pick is still a LONG or SHORT on a coin and a bar.
