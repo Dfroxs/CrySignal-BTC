@@ -154,3 +154,32 @@ from pick rates only. No return was looked at.
 - **Unchanged:** every statistic, family, α, Holm, and the consensus and thinking minimums.
 
 The 1-month checkpoint is unchanged.
+
+## Addendum 2026-11-29b: the trial passed, and the window opens 2026-12-01 00:00 UTC (written before it)
+
+**Gates read 2026-11-29 20:06 UTC,** after the 24th trial cycle of every arm (bars 2026-11-28
+21:00 to 2026-11-29 20:00). Health only: no return and no position outcome was looked at.
+
+| arm | cycles | errors | latency median / max | cost over the trial |
+|---|---|---|---|---|
+| claude_low | 24 | 0 | 3.8 / 5.3 s | $0.29 |
+| claude_high | 24 | 0 | 4.9 / 9.2 s | $0.44 |
+| gemini_low | 24 | 0 | 3.1 / 7.8 s | $0.06 |
+| gemini_high | 24 | 0 | 23.6 / 47.7 s | $0.31 |
+| random | 24 | 0 | — | $0 |
+
+**Every arm passes,** so none is dropped.
+
+**`ARMS_FROM` and `WINDOW_FROM` are set to 2026-12-01 00:00 UTC, not 2026-11-30.** This
+prereg asked for the next 00:00 UTC. That was under four hours away, at 03:00 in the owner's
+time zone, and the change only takes effect once the owner has merged and the VPS has pulled.
+A deploy after midnight would put the window's first hours into the trial twins. Taking the
+following midnight removes the race. The trial simply runs one more day, unscored.
+
+**What follows from the date:**
+- The 180-day bound is 2027-05-30.
+- The 1-month checkpoint is about 2026-12-31.
+- The six AI books and the random book start at $1,000 from 2026-12-01. Every older position
+  in the scored databases is carried.
+
+Nothing else changes.

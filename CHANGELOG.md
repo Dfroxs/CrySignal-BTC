@@ -4,6 +4,25 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-29 — H-MA trial passed; the scored window opens 2026-12-01 00:00 UTC
+
+**Trial result.** After 24 trial cycles, every arm passed the health gates (prereg addendum
+2026-11-29b):
+- 0 errors in every arm;
+- the slowest arm, Gemini high, has a median latency of 23.6 s and a max of 47.7 s;
+- the whole trial cost about $1.10.
+
+No return was looked at.
+
+**What changed:**
+- `agents/scanner.py`: `ARMS_FROM = WINDOW_FROM = "2026-12-01T00:00:00+00:00"`. From that
+  bar, every arm writes to its scored database, and the books restart at $1,000.
+- The date is the following midnight, not the next one. The next one was under four hours
+  away, before the owner could merge.
+- The H-MA 180-day bound is 2027-05-30.
+- Tests dated for the trial now pin `ARMS_FROM = None` themselves, through
+  `_at_scanner_window` or a save/restore.
+
 ## 2026-11-29 — H-MA scored on counts, not on day 90 (prereg addendum, written in the trial)
 
 The trial's pick rates showed a design flaw: H-MA was scored at ARMS_FROM + 90 days and also

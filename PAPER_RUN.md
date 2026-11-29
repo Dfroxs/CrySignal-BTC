@@ -73,6 +73,14 @@ in its 24h lack the three new variants.
     written before it.
   - **An arm fails:** drop it in an addendum.
 - **Cost:** no cap (owner), so measure and report it.
+- **2026-11-29: the trial passed.** All five arms had 24 cycles and 0 errors. Gemini high
+  was the slowest, at a median of 23.6 s and a max of 47.7 s. The trial cost about $1.10.
+  - **The window opens 2026-12-01 00:00 UTC** (addendum b). From then on, every arm writes
+    to its scored database.
+  - **Scoring:** once every arm has 90 days with picks and 300 picks, or on 2027-05-30.
+  - **The 1-month checkpoint** is about 2026-12-31.
+  - **This needs the deploy PR merged and pulled before 2026-12-01 00:00 UTC.** No restart
+    is needed, because the cron starts a fresh process.
 - **VPS:** the `SCANNER_MODEL` line in `.env` is now ignored, and the owner can delete it.
 
 **2026-11-28: scanner prompt v3** (H-SC addendum 2026-11-28b).

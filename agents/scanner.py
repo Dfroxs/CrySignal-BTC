@@ -597,13 +597,15 @@ BOOK_COST_PP = BOOKS["futures"]["cost_pp"]
 # no balance counts it. Compared as text, the format every scan_* timestamp is stored in.
 # Moved 2026-11-28 (owner, cost): the model went from Opus 5.5 to Sonnet 5.5, and a new model
 # is a new test, so every window and book restarts at the first UTC day of Sonnet cycles.
-WINDOW_FROM = "2026-11-29T00:00:00+00:00"
+# Moved 2026-11-29 (H-MA addendum b): to ARMS_FROM, once every arm passed its trial gates.
+WINDOW_FROM = "2026-12-01T00:00:00+00:00"
 
 # Multi-arm window (prereg 2026-11-28-multiarm-scanner). None = phase 0, the trial: every arm,
 # the random one included, writes to "<database>_trial.db", never scored and never in a
 # balance. Set to a UTC midnight, in an addendum, only after every arm's health gates pass;
-# WINDOW_FROM moves to the same bar then.
-ARMS_FROM = None
+# WINDOW_FROM moves to the same bar then. Set 2026-11-29 (addendum b): every arm passed its
+# 24-cycle gates (0 errors; the slowest, Gemini high, median 23.6 s, max 47.7 s).
+ARMS_FROM = "2026-12-01T00:00:00+00:00"
 
 
 def active_db_names(now_iso):
