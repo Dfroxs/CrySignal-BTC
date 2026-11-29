@@ -158,10 +158,10 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
   - Semua lima akun menjalani 24 cycle tanpa error. Yang paling lambat Gemini high, dengan
     median 24 detik dan maksimal 48 detik.
   - Biayanya sekitar $1.10 untuk seluruh uji coba.
-  - Jendela yang dinilai mulai 1 Desember 2026 00:00 UTC (07:00 WIB). Saldo tiap akun mulai
-    lagi dari $1,000.
+  - Jendela yang dinilai semula dijadwalkan 1 Desember 2026, tapi dibatalkan oleh prompt v4
+    (lihat di bawah). Saldo tiap akun mulai lagi dari $1,000 saat jendela benar-benar mulai.
   - Penilaian dilakukan begitu semua akun punya 90 hari yang ada pilihannya dan 300 pilihan,
-    paling lambat 30 Mei 2027.
+    paling lambat 180 hari setelah jendela mulai.
 - 2026-11-29 atas keputusan pemilik, Claude high dan Gemini high dihentikan sebelum jendela
   dimulai.
   - Dasarnya biaya dan kecepatan saja; untung-rugi tidak dilihat.

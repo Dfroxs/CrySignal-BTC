@@ -29,6 +29,12 @@ very likely have ended INCONCLUSIVE for lack of picks. This was read from pick c
     position's expected profit on its own side, not by direction.
   - Re-run: both arms returned complete, mixed-side rankings.
   - Cost per call: Claude low $0.021, Gemini low $0.004.
+- **Review pass:**
+  - The dashboard's "Cara kerja", "Pilihan jam ini" and trial-progress texts now describe v4
+    and the two arms.
+  - The Q&A knowledge no longer promises a 1 Dec start.
+  - The `WINDOW_FROM` comment is corrected.
+  - The addendum notes repeat picks and H-SCD.
 
 **Expected effect:**
 - **Cost:** a little more output per call, because every coin now gets a reason.

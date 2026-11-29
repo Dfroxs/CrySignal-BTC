@@ -7800,7 +7800,7 @@ def test_scanner_reset_carries_old_positions_and_restarts_every_window():
               (old, old, json.dumps({"bar_closed_utc": old, "prompt": "v4"})))
     c.commit(); c.close()
     tp = {t["name"]: t for t in dsh.test_progress(only_old, datetime(2026, 11, 28, 18, tzinfo=UTC))}
-    assert tp["4 AI vs acak (Claude & Gemini, low & high)"]["eta"] is None, \
+    assert tp["2 AI vs acak (Claude low & Gemini low)"]["eta"] is None, \
         "before ARMS_FROM the board shows the multi-arm trial, not a window"
     rows = [{"book": "futures", "coin": c, "side": "LONG", "opened_bar": o, "closed_bar": cl,
              "pnl_pct": 1.0, "pnl_usd": p, "size_usd": 100, "outcome": "TIME" if cl else None,
@@ -8143,7 +8143,7 @@ def test_dashboard_reads_only_binds_locally_and_survives_a_broken_panel():
         saved_af, scm.ARMS_FROM = scm.ARMS_FROM, None
         try:
             tp = {t["name"]: t for t in dsh.test_progress(os.path.join(sd, "scanner.db"), now)}
-            assert tp["4 AI vs acak (Claude & Gemini, low & high)"]["eta"] is None, "the trial first"
+            assert tp["2 AI vs acak (Claude low & Gemini low)"]["eta"] is None, "the trial first"
             scm.ARMS_FROM = "2026-11-18T00:00:00+00:00"
             tp = {t["name"]: t for t in dsh.test_progress(os.path.join(sd, "scanner.db"), now)}
         finally:
