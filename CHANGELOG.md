@@ -4,6 +4,24 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-29 — H-MA scored on counts, not on day 90 (prereg addendum, written in the trial)
+
+The trial's pick rates showed a design flaw: H-MA was scored at ARMS_FROM + 90 days and also
+required ≥ 90 days *with picks* per arm. Claude low and Gemini high pick in about 14% of
+cycles, so one empty day would have made an arm INCONCLUSIVE. Found from pick counts only; no
+return was looked at.
+
+**The fix** (addendum in `2026-11-28-multiarm-scanner-prereg.md`): H-MA is scored once, when
+every AI arm has ≥ 90 days with picks and ≥ 300 picks, or at ARMS_FROM + 180 days, whichever
+comes first. Statistics, Holm and eligibility are unchanged.
+
+**Where:** `scoring_day` (`arms_counts`, `arms_counts_met`, `ARMS_*`) and the dashboard board
+(the latest bound).
+
+**Tests:** 373/374 pass. The one failure is the pre-existing `resting orders` test.
+
+---
+
 ## 2026-11-28 — run 6 started (21:51:54 UTC, `12d6338`); H-VG and H-VR/H-BS windows restart there
 
 **What was done:** run 5 was archived (manifest, plus a FINAL DB backup with integrity ok),
