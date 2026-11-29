@@ -81,6 +81,9 @@ in its 24h lack the three new variants.
   - **The 1-month checkpoint** is about 2026-12-31.
   - **This needs the deploy PR merged and pulled before 2026-12-01 00:00 UTC.** No restart
     is needed, because the cron starts a fresh process.
+- **2026-11-29: both high arms stopped** (owner, addendum c, before the window). The test
+  now runs Claude low, Gemini low and random. H-MA-T and H-MA-C are not run. AI cost is about
+  $0.35 a day.
 - **VPS:** the `SCANNER_MODEL` line in `.env` is now ignored, and the owner can delete it.
 
 **2026-11-28: scanner prompt v3** (H-SC addendum 2026-11-28b).

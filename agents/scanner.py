@@ -50,10 +50,12 @@ DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"     # multi-arm prereg 2026-11-28 (own
 # Multi-arm scanner (prereg 2026-11-28-multiarm-scanner): the same v3 prompt to four model
 # configurations, plus the random arm. (key, label, database, provider, model, effort).
 # Models are constants on purpose: an .env override could silently split a test.
+# Addendum 2026-11-29c (owner, before ARMS_FROM, from cost and latency only): both high-effort
+# arms are stopped. Their trial databases stay as history; H-MA-T and H-MA-C are not run.
 ARMS = (("claude_low", "Claude low", "scanner.db", "anthropic", DEFAULT_MODEL, "low"),
-        ("claude_high", "Claude high", "scanner_claude_high.db", "anthropic", DEFAULT_MODEL, "high"),
-        ("gemini_low", "Gemini low", "scanner_gemini.db", "gemini", DEFAULT_GEMINI_MODEL, "low"),
-        ("gemini_high", "Gemini high", "scanner_gemini_high.db", "gemini", DEFAULT_GEMINI_MODEL, "high"))
+        ("gemini_low", "Gemini low", "scanner_gemini.db", "gemini", DEFAULT_GEMINI_MODEL, "low"))
+STOPPED_ARMS = (("claude_high", "Claude high", "scanner_claude_high.db", "anthropic", DEFAULT_MODEL, "high"),
+                ("gemini_high", "Gemini high", "scanner_gemini_high.db", "gemini", DEFAULT_GEMINI_MODEL, "high"))
 ARM_SPEC = {a[0]: a for a in ARMS}
 ARM_SPEC["pure"] = ARM_SPEC["claude_low"]                     # the original arm's name
 RANDOM_DB_NAME = "scanner_random.db"

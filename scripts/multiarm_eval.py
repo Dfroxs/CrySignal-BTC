@@ -33,8 +33,9 @@ ALPHA = 0.05
 MIN_DAYS, MIN_PICKS = 90, 300           # per arm, H-MA-S and H-MA-P
 MIN_PAIRED_DAYS = 60                    # H-MA-T
 MIN_CONS_DAYS, MIN_CONS_PICKS = 60, 100  # H-MA-C
-THINKING_PAIRS = (("claude", "claude_low", "claude_high"), ("gemini", "gemini_low", "gemini_high"))
-CONSENSUS = ("claude_high", "gemini_high")
+# Addendum 2026-11-29c: both high arms stopped before ARMS_FROM, so H-MA-T and H-MA-C are not run.
+THINKING_PAIRS = ()
+CONSENSUS = None
 
 
 def block_p(x, block=BLOCK, n_boot=N_BOOT, seed=SEED):
@@ -110,7 +111,7 @@ def score(frames, closes):
                                  "ci90": block_ci(diff), "p": block_p(diff), "paired_days": int(len(diff)),
                                  "eligible": bool(errs <= MAX_ERROR_SHARE and len(diff) >= MIN_PAIRED_DAYS)}
     holm(res["thinking"])
-    a, b = CONSENSUS
+    a, b = CONSENSUS or (None, None)
     if a in frames and b in frames:
         (ca, pa), (cb, pb) = frames[a], frames[b]
         cons = consensus_picks(ca, pa, cb, pb)
