@@ -154,6 +154,14 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
   Ada koreksi Holm, karena makin banyak AI yang diuji, makin besar peluang satu lulus karena
   untung. Semua akun mulai dengan uji coba kesehatan, dan jendela 90 harinya mulai setelah
   semua lolos. H-SC, H-SC3 dan H-SC4 digantikan oleh H-MA.
+- 2026-11-29 uji coba H-MA lolos.
+  - Semua lima akun menjalani 24 cycle tanpa error. Yang paling lambat Gemini high, dengan
+    median 24 detik dan maksimal 48 detik.
+  - Biayanya sekitar $1.10 untuk seluruh uji coba.
+  - Jendela yang dinilai mulai 1 Desember 2026 00:00 UTC (07:00 WIB). Saldo tiap akun mulai
+    lagi dari $1,000.
+  - Penilaian dilakukan begitu semua akun punya 90 hari yang ada pilihannya dan 300 pilihan,
+    paling lambat 30 Mei 2027.
 - 2026-11-28 prompt v3: scanner AI sekarang juga melihat aturan trade-nya sendiri (stop,
   target, 24 jam, biaya), posisi yang sedang terbuka di bukunya, tren 4 jam dan harian,
   perubahan funding/OI/L/S/taker, baris pasar (Fear & Greed, dominasi BTC, DXY, S&P, VIX,

@@ -4632,6 +4632,7 @@ def test_scoring_day_runs_each_test_once_when_due_and_never_early():
     import json, os, tempfile
     from datetime import UTC, datetime
     from agents import scoring_day as sd
+    from agents.scanner import ARMS
     root = tempfile.mkdtemp()
     state = os.path.join(root, "state.json")
     facts = {"pure_days": 90, "pure_picks": 310, "arms_from": "2026-12-01T00:00:00+00:00",
@@ -4690,7 +4691,9 @@ def test_scoring_day_runs_each_test_once_when_due_and_never_early():
         shutil.copy(path, os.path.join(d, "data", "signal_history.db"))
         json.dump({"started_at": "2026-11-17T18:44:50+00:00"}, open(os.path.join(d, "data", "paper_run_manifest.json"), "w"))
         f = sd.collect_facts(d)
-        assert f["flip_events"] == 1 and f["arms_due"] is None and f["run_start"].startswith("2026-11-17")
+        assert f["flip_events"] == 1 and f["run_start"].startswith("2026-11-17")
+        assert f["arms_due"] == datetime(2027, 5, 30, tzinfo=UTC), "ARMS_FROM 2026-12-01 + 180 days"
+        assert f["arms_counts"] == {k: (0, 0) for k, *_ in ARMS} and not f["arms_counts_met"]
     finally:
         _restore_history_db(h, saved, path)
 
@@ -7067,13 +7070,15 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
     assert row[0] == "gemini-3.8-flash" and row[1] > 0
     assert [json.loads(x)["purpose"] for x in open(u)] == ["scanner", "scanner_claude_high",
                                                           "scanner_gemini_low", "scanner_gemini_high"]
-    assert s.ARMS_FROM is None, "phase 0 until every arm's health gates pass (prereg)"
-    assert s.arm_db("scanner.db", "2026-12-01T00:00:00+00:00", d).name == "scanner_trial.db"
-    assert s.active_db_names("2026-12-01T00:00:00+00:00") == {
-        "scanner_trial.db", "scanner_claude_high_trial.db", "scanner_gemini_trial.db",
-        "scanner_gemini_high_trial.db", "scanner_random_trial.db"}
-    saved_af, s.ARMS_FROM = s.ARMS_FROM, "2026-12-01T00:00:00+00:00"
+    assert s.ARMS_FROM == s.WINDOW_FROM == "2026-12-01T00:00:00+00:00", \
+        "set after every arm passed its trial gates (H-MA addendum b)"
+    saved_af, s.ARMS_FROM = s.ARMS_FROM, None
     try:
+        assert s.arm_db("scanner.db", "2026-12-01T00:00:00+00:00", d).name == "scanner_trial.db"
+        assert s.active_db_names("2026-12-01T00:00:00+00:00") == {
+            "scanner_trial.db", "scanner_claude_high_trial.db", "scanner_gemini_trial.db",
+            "scanner_gemini_high_trial.db", "scanner_random_trial.db"}
+        s.ARMS_FROM = "2026-12-01T00:00:00+00:00"
         assert s.arm_db("scanner.db", "2026-11-30T23:00:00+00:00", d).name == "scanner_trial.db"
         assert s.arm_db("scanner.db", "2026-12-01T00:00:00+00:00", d).name == "scanner.db"
         assert "scanner_random.db" in s.active_db_names("2026-12-02T00:00:00+00:00")
@@ -7362,14 +7367,15 @@ def test_dashboard_shows_the_trial_databases_while_arms_from_is_unset():
     con.commit(); con.close()
     sc.connect(os.path.join(d, "scanner.db")).close()                 # the scored one, empty
     h, saved, path = _temp_history_db()
+    saved_af, sc.ARMS_FROM = sc.ARMS_FROM, None
     try:
-        assert sc.ARMS_FROM is None
         f = dsh.collect(dsh.ROOT, path, os.path.join(d, "scanner.db"), datetime(2026, 11, 28, 21, 10, tzinfo=UTC),
                         lambda cmd: "active")
+        board = dsh._board(f)
     finally:
+        sc.ARMS_FROM = saved_af
         _restore_history_db(h, saved, path)
     assert f["scanner_trial"] and (f["scanner"] or {}).get("last"), "the trial twin is read, not the empty scored db"
-    board = dsh._board(f)
     assert "uji coba, tidak dinilai" in board and "Claude + skor engine" not in board
     assert "Claude Opus 5.5 memilih koin, berpikir dalam" in board and "Gemini 3.8 Flash memilih koin, berpikir singkat" in board
 
@@ -7427,6 +7433,25 @@ def _before_scanner_reset(fn):
             sc.WINDOW_FROM = se.WINDOW_FROM = sd.WINDOW_FROM = saved
             sc.ARMS_FROM = saved_arms
     return wrapped
+
+
+def _at_scanner_window(window, arms_from):
+    """Run a scanner test with the window and ARMS_FROM its fixtures were dated for."""
+    def deco(fn):
+        def wrapped():
+            import agents.scanner as sc
+            import scripts.scanner_diag as sd
+            import scripts.scanner_eval as se
+            saved, saved_arms = sc.WINDOW_FROM, sc.ARMS_FROM
+            sc.WINDOW_FROM = se.WINDOW_FROM = sd.WINDOW_FROM = window
+            sc.ARMS_FROM = arms_from
+            try:
+                fn()
+            finally:
+                sc.WINDOW_FROM = se.WINDOW_FROM = sd.WINDOW_FROM = saved
+                sc.ARMS_FROM = saved_arms
+        return wrapped
+    return deco
 
 
 def test_dashboard_fixed_tests_match_their_scorers():
@@ -7715,7 +7740,7 @@ def test_scanner_reset_carries_old_positions_and_restarts_every_window():
     import scripts.scanner_eval as e
     from agents import dashboard as dsh, ops_report as ops
     from agents.scanner import BOOK_START_USD, WINDOW_FROM, book_account, connect, open_book
-    assert WINDOW_FROM == "2026-11-29T00:00:00+00:00"
+    assert WINDOW_FROM == "2026-11-29T00:00:00+00:00", "dated for the 11-29 window, phase 0 (see the runner)"
     from agents.scanner import DEFAULT_MODEL
     assert DEFAULT_MODEL == "claude-opus-5-5", "multi-arm prereg 2026-11-28: both Claude arms run Opus 5.5"
     root = Path(tempfile.mkdtemp()); (root / "data").mkdir()
@@ -8598,7 +8623,8 @@ if __name__ == "__main__":
     run("disabled conditions: shadow record only", test_disabled_conditions_keep_a_shadow_record_without_scoring)
     run("H-SR2: S/R zones per prereg, disabled",   test_sr_zones_follow_the_h_sr2_prereg)
     run("gold/VIX survive weekend + rollover",    test_gold_and_vix_survive_a_weekend_and_the_daily_rollover)
-    run("scanner reset: carried, books, windows",  test_scanner_reset_carries_old_positions_and_restarts_every_window)
+    run("scanner reset: carried, books, windows",  _at_scanner_window("2026-11-29T00:00:00+00:00", None)(
+        test_scanner_reset_carries_old_positions_and_restarts_every_window))
     run("H-SR: S/R reads own levels, can fire",   test_sr_condition_reads_its_own_levels_and_can_fire)
     run("dashboard test dates = scorers' dates",  test_dashboard_fixed_tests_match_their_scorers)
     run("alarm: macro source blank 3 cycles",     test_alarm_flags_a_macro_source_blank_in_three_futures_cycles)
