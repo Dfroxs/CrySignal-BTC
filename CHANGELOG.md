@@ -24,6 +24,11 @@ very likely have ended INCONCLUSIVE for lack of picks. This was read from pick c
 - **Unchanged:** the random arm still deals Claude low's picks, so it now deals 2 per
   cycle. The books, rules and statistics are as they were.
 - **Tests:** a `_v4_reply` helper, fixtures moved to v4, and parser tests.
+- **Smoke test:** one live call per arm, on the VPS, outside every database.
+  - Gemini first sorted bullish-to-bearish, so the prompt now says to rank by the
+    position's expected profit on its own side, not by direction.
+  - Re-run: both arms returned complete, mixed-side rankings.
+  - Cost per call: Claude low $0.021, Gemini low $0.004.
 
 **Expected effect:**
 - **Cost:** a little more output per call, because every coin now gets a reason.

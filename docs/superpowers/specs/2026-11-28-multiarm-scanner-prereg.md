@@ -254,6 +254,16 @@ No return was looked at. The owner chose the ranking form (2026-11-29).
 
 The arms stay Claude low, Gemini low and random (addendum c).
 
+**Smoke test before the trial (2026-11-29, outside every arm database).**
+- **What was run:** one live call per arm, on the VPS, from a throwaway worktree.
+- **What it checked:** only that the format holds. No return was looked at.
+- **What it found:** Gemini read "best first" as most bullish first, so its strongest
+  SHORT came last.
+- **The fix:** the prompt now says the ranking is by the position's expected profit on its
+  own side, not by direction.
+- **Re-run:** both arms returned complete rankings with sides mixed by conviction. Claude
+  low cost $0.021 per call (about $0.50 a day) and Gemini low $0.004 (about $0.10 a day).
+
 **Reported, never a criterion:** per arm, the Spearman correlation between the rank, signed
 by the lean, and the 24h excess return over all ranked coins. The instrument for it comes
 before scoring day.
