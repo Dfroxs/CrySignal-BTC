@@ -1435,7 +1435,7 @@ def _board(f):
            f'<div class="brow"><div class="who"><i style="background:var(--c1)"></i><b>BTC + saran Claude</b>'
            f'<small>posisi yang ditolak Claude dilewati</small></div><div class="wide">{_cell(ca, ac, "bot")}</div></div>')
     return ('<section class="board" aria-label="Papan skor akun demo">'
-            '<div class="ghead"><h2>4 AI memilih dari 9 koin' + (' <small class="mute">· uji coba, tidak dinilai</small>'
+            '<div class="ghead"><h2>2 AI memilih dari 9 koin' + (' <small class="mute">· uji coba, tidak dinilai</small>'
                                                                   if f.get("scanner_trial") else '') +
             '</h2><span>futures</span><span>spot</span></div>'
             + "".join(rows)

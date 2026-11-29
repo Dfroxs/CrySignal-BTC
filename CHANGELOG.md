@@ -24,7 +24,7 @@ slowest, with a median of 23.6 s, at $0.31 a day.
 
 **Effect:** AI cost falls from about $1.10 to about $0.35 a day.
 
-**Follow-up:** the dashboard's scanner "Cara kerja" box now describes two AI arms, the stop and the window date.
+**Follow-up:** the dashboard's scanner "Cara kerja" box now describes two AI arms, the stop and the window date. The scanner group header reads "2 AI".
 
 ## 2026-11-29 — H-MA trial passed; the scored window opens 2026-12-01 00:00 UTC
 
