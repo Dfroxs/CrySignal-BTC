@@ -212,3 +212,65 @@ at, in the trial or anywhere else.
 - the 1-month checkpoint.
 
 **What a high arm returning would mean:** a new test with its own prereg.
+
+## Addendum 2026-11-29d: prompt v4, a forced ranking, with its own trial (owner, before ARMS_FROM)
+
+**Why: data yield, from pick counts only.** In the v3 trial, Claude low picked 3 of 216
+coin-hours, about 3 picks a day, at a mean confidence of 49. At that rate:
+- 300 picks takes about 100 days;
+- 90 UTC days carrying a pick is unlikely before the 180-day bound;
+- so Claude low would very likely end INCONCLUSIVE.
+
+No return was looked at. The owner chose the ranking form (2026-11-29).
+
+**Prompt v4 (`PROMPT_VERSION = "v4"`):**
+- **Same inputs** as v3, and the same books and rules.
+- **Every hour, the model ranks every fetched coin,** best first, each with a side (LONG or
+  SHORT), a confidence and a reason. There is no NONE.
+- **Reply:** `{"ranking": [{"coin", "side", "confidence", "reason"}, ...]}`, holding every
+  coin exactly once. Anything else is an error row: a missing coin, a repeat, an unknown
+  coin, or a bad side or confidence.
+- **Picks:** the `TOP_K = 2` coins ranked first. They open book positions and are what every
+  H-MA test scores. The other coins are stored as NONE, with their `rank` and `lean`
+  (new `scan_picks` columns).
+- **Random arm:** it deals Claude low's 2 picks per cycle (count, sides, confidences), as
+  before.
+- **Expected yield:** about 48 picks a day per arm, so the 300-pick and 90-day counts are
+  met at about day 90.
+
+**Trial again.** `ARMS_FROM` is reset to None:
+- Every arm writes to its trial twin again.
+- **Never scored:** v3 trial cycles, and every v4 trial cycle.
+- **The gates are as in phase 0:** ≥ 24 v4 cycles per arm, error share ≤ 5% (an unparsed
+  or incomplete ranking counts as an error), and latency median ≤ 60 s, max ≤ 300 s.
+- **On a pass:** `ARMS_FROM` and `WINDOW_FROM` are set to the first 00:00 UTC that a
+  merged and pulled deploy can reach. This is written in an addendum before that midnight.
+
+**Unchanged:**
+- every statistic, family, α and eligibility rule;
+- the count-gated scoring with its 180-day bound, which now counts from the new
+  `ARMS_FROM`;
+- the 1-month checkpoint, measured from the new `ARMS_FROM`.
+
+The arms stay Claude low, Gemini low and random (addendum c).
+
+**Smoke test before the trial (2026-11-29, outside every arm database).**
+- **What was run:** one live call per arm, on the VPS, from a throwaway worktree.
+- **What it checked:** only that the format holds. No return was looked at.
+- **What it found:** Gemini read "best first" as most bullish first, so its strongest
+  SHORT came last.
+- **The fix:** the prompt now says the ranking is by the position's expected profit on its
+  own side, not by direction.
+- **Re-run:** both arms returned complete rankings with sides mixed by conviction. Claude
+  low cost $0.021 per call (about $0.50 a day) and Gemini low $0.004 (about $0.10 a day).
+
+**Reported, never a criterion:** per arm, the Spearman correlation between the rank, signed
+by the lean, and the 24h excess return over all ranked coins. The instrument for it comes
+before scoring day.
+
+**Addendum d, notes (2026-11-29, before any v4 trial cycle):**
+- **Repeat picks.** A coin can be a pick in consecutive hours. Each pick is scored on its own
+  24h return, so picks overlap. The day mean and the 7-day block bootstrap already absorb
+  that dependence. Nothing changes.
+- **H-SCD** (diagnosis, after H-MA, on claude_low) reads the same v4 picks. Its parts and
+  mimics are unchanged: a pick is still a LONG or SHORT on a coin and a bar.

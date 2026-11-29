@@ -158,16 +158,26 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
   - Semua lima akun menjalani 24 cycle tanpa error. Yang paling lambat Gemini high, dengan
     median 24 detik dan maksimal 48 detik.
   - Biayanya sekitar $1.10 untuk seluruh uji coba.
-  - Jendela yang dinilai mulai 1 Desember 2026 00:00 UTC (07:00 WIB). Saldo tiap akun mulai
-    lagi dari $1,000.
+  - Jendela yang dinilai semula dijadwalkan 1 Desember 2026, tapi dibatalkan oleh prompt v4
+    (lihat di bawah). Saldo tiap akun mulai lagi dari $1,000 saat jendela benar-benar mulai.
   - Penilaian dilakukan begitu semua akun punya 90 hari yang ada pilihannya dan 300 pilihan,
-    paling lambat 30 Mei 2027.
+    paling lambat 180 hari setelah jendela mulai.
 - 2026-11-29 atas keputusan pemilik, Claude high dan Gemini high dihentikan sebelum jendela
   dimulai.
   - Dasarnya biaya dan kecepatan saja; untung-rugi tidak dilihat.
   - Yang diuji sekarang Claude low, Gemini low dan akun acak.
   - Uji "berpikir dalam" dan uji konsensus tidak dijalankan.
   - Biaya AI turun dari sekitar $1.10 ke sekitar $0.35 per hari.
+- 2026-11-29 prompt v4 (permintaan pemilik).
+  - Setiap jam, AI wajib mengurutkan kesembilan koin dari yang paling menjanjikan untung
+    setelah biaya, masing-masing dengan arah LONG atau SHORT. Tidak ada pilihan "tidak
+    trade".
+  - Dua koin teratas menjadi pilihan: dibuka di buku demo dan dinilai. Urutan koin lainnya
+    tetap disimpan.
+  - Alasannya, di v3 Claude low hanya memilih sekitar 3 koin per hari. Datanya terlalu
+    sedikit untuk dinilai.
+  - Karena prompt-nya baru, uji coba kesehatan 24 cycle diulang. Jendela penilaian mulai
+    tengah malam UTC setelah uji coba lolos, bukan lagi 1 Desember.
 - 2026-11-28 prompt v3: scanner AI sekarang juga melihat aturan trade-nya sendiri (stop,
   target, 24 jam, biaya), posisi yang sedang terbuka di bukunya, tren 4 jam dan harian,
   perubahan funding/OI/L/S/taker, baris pasar (Fear & Greed, dominasi BTC, DXY, S&P, VIX,

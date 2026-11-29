@@ -1171,8 +1171,8 @@ def _picks_tab(f):
         rows.append(f'<tr><th scope="row">{e(c["coin"])}</th><td class="n">{_pnl(fc.get("ret_24h_pct"), 2, "%")}</td>'
                     + "".join(cells) + "</tr>")
     trial = " <b>Uji coba</b>: belum dinilai." if f.get("scanner_trial") else ""
-    P = [f'<section><h2>Pilihan jam ini</h2><p class="lede">Bar {_t(bar)} UTC. Empat AI dan akun acak, sembilan koin.{trial} '
-         'Titik berarti tidak dipilih. <b>Acak</b> mendapat jumlah dan arah yang sama dengan Claude low, '
+    P = [f'<section><h2>Pilihan jam ini</h2><p class="lede">Bar {_t(bar)} UTC. Dua AI dan akun acak, sembilan koin.{trial} '
+         'Tiap AI mengurutkan semua koin; yang tampil adalah dua teratasnya. Titik berarti tidak dipilih. <b>Acak</b> mendapat jumlah dan arah yang sama dengan Claude low, '
          'tapi koinnya diundi.</p><div class="scroll"><table class="matrix"><thead><tr><th>koin</th>'
          f'<th class="n">24 jam</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>']
     why = []
@@ -1488,7 +1488,7 @@ def test_progress(scanner_db, now):
     out = []
     from agents.scanner import ARMS as SCAN_ARMS, ARMS_FROM
     if ARMS_FROM is None:                  # phase 0: every arm's trial decides whether H-MA starts
-        out.append({"name": "4 AI vs acak (Claude & Gemini, low & high)",
+        out.append({"name": "2 AI vs acak (Claude low & Gemini low)",
                     "detail": "uji coba kesehatan dulu (belum dinilai)", "have": 0, "need": 90,
                     "unit": "hari", "eta": None})
     else:
@@ -1808,10 +1808,11 @@ HOW_BTC = ("Robot berbasis aturan, bukan AI: menghitung sekitar 20 indikator (EM
            "Keluar posisi: SL, TP1 (tutup separuh), TP2, trailing stop, maksimal "
            f'{_RISK["max_position_hours"]} jam (futures) atau {_RISK["max_position_hours_spot"]} jam (spot).',
            "Claude hanya memberi opini (setuju/tidak) dan tidak memutuskan trade.")
-HOW_SCANNER = ("Setiap jam dua AI membaca angka 9 koin yang sama, plus aturan trade dan posisi terbukanya, lalu masing-masing memilih LONG, SHORT, atau tidak sama sekali.",
+HOW_SCANNER = ("Setiap jam dua AI membaca angka 9 koin yang sama, plus aturan trade dan posisi terbukanya, lalu mengurutkan kesembilan koin dari yang paling diharapkan untung setelah biaya, masing-masing dengan arah LONG atau SHORT.",
+               "Dua koin teratas adalah pilihan jam itu: dibuka di buku demo dan dinilai. Urutan koin lainnya disimpan tapi tidak di-trade. Tidak ada pilihan 'tidak trade' (prompt v4, sejak 29 Nov).",
                "Dua akun AI: Claude low (Opus 5.5) dan Gemini low (3.8 Flash), keduanya berpikir singkat. Akun Acak adalah pembanding: koinnya diundi, jumlah dan arahnya sama dengan Claude low.",
                "Claude high dan Gemini high dihentikan 29 Nov sebelum penilaian dimulai (keputusan pemilik, karena biaya dan kecepatan); data uji cobanya disimpan sebagai arsip.",
-               "Penilaian mulai 1 Des 2026 00:00 UTC, setelah uji coba kesehatan lolos. Saldo tiap akun mulai dari $1,000.",
+               "Penilaian mulai tengah malam UTC setelah uji coba kesehatan prompt v4 lolos. Saldo tiap akun mulai dari $1,000.",
                "Setiap posisi memakai 10% saldo, tanpa leverage, satu SL dan satu target, maksimal 24 jam.",
                "Yang diuji: AI mana yang memilih lebih baik dari undian, dan mana yang untung setelah biaya.")
 
