@@ -61,21 +61,26 @@ ARM_SPEC["pure"] = ARM_SPEC["claude_low"]                     # the original arm
 RANDOM_DB_NAME = "scanner_random.db"
 USAGE_PATH = ROOT / "data" / "llm_usage.jsonl"
 
-PROMPT_VERSION = "v3"   # 2026-11-28: v2 + HTF, derivative changes, market, macro, open positions,
-                        # the books' rules and a profit goal (H-SC addendum 2026-11-28b)
+PROMPT_VERSION = "v4"   # 2026-11-29 (H-MA addendum d): v3's inputs, but a forced ranking of every
+                        # coin every hour; the TOP_K best are the picks (v3: free choice, NONE allowed)
+TOP_K = 2               # picks per cycle under v4: the coins ranked first, traded and scored
 SYSTEM = (
     "You are a crypto futures scanner. Once an hour you receive numbers only for a fixed "
     "set of Binance USD-M perpetuals (all quoted in USDT), measured on the 1h bar that has "
-    "just closed, as a CSV table with one row per coin. For EACH coin decide LONG, SHORT or "
-    "NONE for a trade held up to 24 hours. Your goal is positions that make money after "
-    "costs; NONE is a normal answer. "
-    "HOW A PICK IS TRADED: every LONG or SHORT opens one position in that coin in two demo "
+    "just closed, as a CSV table with one row per coin. RANK EVERY coin in the table by how "
+    "much you expect a position in it to make over the next 24 hours after costs, best "
+    "first, each with the side you would take (LONG or SHORT). The two coins you rank first "
+    "are your picks for this hour: they are traded and they make your record. The others "
+    "are recorded but not traded. There is no NONE: when nothing looks good, still rank, "
+    "and your first two are the least bad. "
+    "HOW A PICK IS TRADED: every pick opens one position in that coin in two demo "
     "books of 1,000 USD each: futures (LONG and SHORT, 0.20% round-trip cost) and spot "
     "(LONG only, 0.30%). Each position is 10% of the book's realised equity, no leverage. "
     "Its stop sits stop_pct and its target target_pct from the entry (both in the row); it "
     "is closed at the stop, at the target, or 24h after entry, whichever comes first, and "
-    "a bar that touches both counts as the stop. A coin already open in a book cannot be "
-    "opened again there until it closes; your open positions are listed. Different coins "
+    "a bar that touches both counts as the stop. A coin already open in a book is not "
+    "opened again there until it closes, but a pick of it still counts in your record; your "
+    "open positions are listed. Different coins "
     "often move together, so several picks in one direction act like one larger bet. "
     "COLUMNS: ret_*_pct are close-to-close returns (1h bars; ret_30d_pct from daily bars); "
     "close_vs_ema*_pct is (close - EMA) / EMA x 100 on 1h bars, and the _4h / _1d suffixes "
@@ -92,10 +97,11 @@ SYSTEM = (
     "weekends). MACRO line: hours_to_next_high_event is the time to the next high-impact "
     "economic release on the calendar, high_events_next_24h how many fall within 24h. "
     "null is a value that could not be fetched; a coin missing from the table could not be "
-    "fetched at all and must not be picked. Reply with ONLY a JSON object holding just the "
-    'coins you pick LONG or SHORT: {"ETH": {"side": "LONG" or "SHORT", "confidence": '
-    'integer 0-100, "reason": "at most 25 words, in Indonesian"}, ...}. Every coin you leave '
-    "out is NONE; {} means NONE for all of them."
+    "fetched at all and must not be ranked. Reply with ONLY a JSON object: "
+    '{"ranking": [{"coin": "ETH", "side": "LONG" or "SHORT", "confidence": integer 0-100, '
+    '"reason": "at most 20 words, in Indonesian"}, ...]}, listing every coin in the table '
+    "exactly once, best first. confidence is how sure you are that the position makes money "
+    "after costs."
 )
 
 
@@ -490,6 +496,32 @@ def render_table(ctx):
     return "\n".join(out)
 
 
+def parse_ranking(text, coins=UNIVERSE, top_k=TOP_K):
+    """Prompt v4: {coin: {side, confidence, reason, rank, lean}} for every coin in `coins`.
+    The `top_k` ranked first are picks (side = their lean); the rest are NONE with their lean
+    and rank kept. A ranking that misses a coin, repeats one, names an unknown one or has a
+    bad side or confidence raises, so the cycle is an error row."""
+    m = re.search(r"\{.*\}", text or "", re.S)
+    if not m:
+        raise ValueError("no JSON object in reply")
+    rows = json.loads(m.group(0)).get("ranking")
+    if not isinstance(rows, list):
+        raise ValueError("no ranking list")
+    names = [r.get("coin") if isinstance(r, dict) else None for r in rows]
+    if sorted(map(str, names)) != sorted(coins) or len(set(names)) != len(names):
+        raise ValueError(f"ranking must hold every coin once: got {names}")
+    out = {}
+    for i, r in enumerate(rows, 1):
+        side, conf = r.get("side"), r.get("confidence")
+        if side not in ("LONG", "SHORT"):
+            raise ValueError(f"{r['coin']}: bad side {side!r}")
+        if not isinstance(conf, int) or isinstance(conf, bool) or not 0 <= conf <= 100:
+            raise ValueError(f"{r['coin']}: bad confidence {conf!r}")
+        out[r["coin"]] = {"side": side if i <= top_k else "NONE", "confidence": conf,
+                          "reason": str(r.get("reason") or "")[:300], "rank": i, "lean": side}
+    return out
+
+
 def parse_picks(text, coins=UNIVERSE):
     """{coin: {side, confidence, reason}}. A coin left out is NONE; a bad entry raises."""
     m = re.search(r"\{.*\}", text or "", re.S)
@@ -567,6 +599,11 @@ def connect(path=DB_PATH):
         con.execute("ALTER TABLE scan_positions ADD COLUMN entry_at TEXT")
     except sqlite3.OperationalError:
         pass
+    for col in ("rank INTEGER", "lean TEXT"):   # 2026-11-29, prompt v4: the full ranking
+        try:
+            con.execute(f"ALTER TABLE scan_picks ADD COLUMN {col}")
+        except sqlite3.OperationalError:
+            pass
     return con
 
 
@@ -605,9 +642,10 @@ WINDOW_FROM = "2026-12-01T00:00:00+00:00"
 # Multi-arm window (prereg 2026-11-28-multiarm-scanner). None = phase 0, the trial: every arm,
 # the random one included, writes to "<database>_trial.db", never scored and never in a
 # balance. Set to a UTC midnight, in an addendum, only after every arm's health gates pass;
-# WINDOW_FROM moves to the same bar then. Set 2026-11-29 (addendum b): every arm passed its
-# 24-cycle gates (0 errors; the slowest, Gemini high, median 23.6 s, max 47.7 s).
-ARMS_FROM = "2026-12-01T00:00:00+00:00"
+# WINDOW_FROM moves to the same bar then. Set 2026-11-29 (addendum b) after the v3 trial
+# passed, then reset to None the same day (addendum d): prompt v4 is a new prompt, so its
+# own 24-cycle trial comes first.
+ARMS_FROM = None
 
 
 def active_db_names(now_iso):
@@ -791,10 +829,10 @@ def run_once(ask_fn=None, get=_get, db_path=DB_PATH, now_ms=None, usage_path=USA
              sum(1 for f in snap["coins"].values() if f), json.dumps(ctx)))
         cid = cur.lastrowid
         con.executemany(
-            "INSERT INTO scan_picks (cycle_id, coin, side, confidence, reason, close) "
-            "VALUES (?,?,?,?,?,?)",
-            [(cid, c, p["side"], p["confidence"], p["reason"], snap["coins"][c]["close"])
-             for c, p in picks.items()])
+            "INSERT INTO scan_picks (cycle_id, coin, side, confidence, reason, close, rank, lean) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            [(cid, c, p["side"], p["confidence"], p["reason"], snap["coins"][c]["close"],
+              p.get("rank"), p.get("lean")) for c, p in picks.items()])
         try:
             fills, fill_ms = (fill_prices(get) if any(p["side"] in ("LONG", "SHORT") for p in picks.values())
                               else ({}, None))
@@ -823,7 +861,7 @@ def _ask(ask_fn, prompt, arm, rec, usage_path, snap):
                output_tokens=reply.output_tokens,
                cost_usd=cost_usd(reply.model, reply.input_tokens, reply.output_tokens))
     _record_usage(usage_path, reply, "scanner" if arm in ("pure", "claude_low") else f"scanner_{arm}")
-    return parse_picks(reply.text, [c for c, f in snap["coins"].items() if f])
+    return parse_ranking(reply.text, [c for c, f in snap["coins"].items() if f])
 
 
 # ── Hourly Telegram digest (owner, 2026-11-18): only when a position opened or closed ─

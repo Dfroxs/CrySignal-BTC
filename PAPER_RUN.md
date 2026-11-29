@@ -84,6 +84,12 @@ in its 24h lack the three new variants.
 - **2026-11-29: both high arms stopped** (owner, addendum c, before the window). The test
   now runs Claude low, Gemini low and random. H-MA-T and H-MA-C are not run. AI cost is about
   $0.35 a day.
+- **2026-11-29: prompt v4** (addendum d). The model ranks all 9 coins every hour, and the top 2
+  are the picks.
+  - `ARMS_FROM` is None again, so a fresh trial runs.
+  - **After ≥ 24 v4 cycles per arm,** read the health gates on v4 cycles only, never returns.
+  - **Pass:** set `ARMS_FROM = WINDOW_FROM` to the first midnight a deploy can reach, with
+    an addendum.
 - **VPS:** the `SCANNER_MODEL` line in `.env` is now ignored, and the owner can delete it.
 
 **2026-11-28: scanner prompt v3** (H-SC addendum 2026-11-28b).

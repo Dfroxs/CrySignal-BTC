@@ -168,6 +168,16 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
   - Yang diuji sekarang Claude low, Gemini low dan akun acak.
   - Uji "berpikir dalam" dan uji konsensus tidak dijalankan.
   - Biaya AI turun dari sekitar $1.10 ke sekitar $0.35 per hari.
+- 2026-11-29 prompt v4 (permintaan pemilik).
+  - Setiap jam, AI wajib mengurutkan kesembilan koin dari yang paling menjanjikan untung
+    setelah biaya, masing-masing dengan arah LONG atau SHORT. Tidak ada pilihan "tidak
+    trade".
+  - Dua koin teratas menjadi pilihan: dibuka di buku demo dan dinilai. Urutan koin lainnya
+    tetap disimpan.
+  - Alasannya, di v3 Claude low hanya memilih sekitar 3 koin per hari. Datanya terlalu
+    sedikit untuk dinilai.
+  - Karena prompt-nya baru, uji coba kesehatan 24 cycle diulang. Jendela penilaian mulai
+    tengah malam UTC setelah uji coba lolos, bukan lagi 1 Desember.
 - 2026-11-28 prompt v3: scanner AI sekarang juga melihat aturan trade-nya sendiri (stop,
   target, 24 jam, biaya), posisi yang sedang terbuka di bukunya, tren 4 jam dan harian,
   perubahan funding/OI/L/S/taker, baris pasar (Fear & Greed, dominasi BTC, DXY, S&P, VIX,

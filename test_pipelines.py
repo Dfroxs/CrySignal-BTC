@@ -4692,8 +4692,7 @@ def test_scoring_day_runs_each_test_once_when_due_and_never_early():
         json.dump({"started_at": "2026-11-17T18:44:50+00:00"}, open(os.path.join(d, "data", "paper_run_manifest.json"), "w"))
         f = sd.collect_facts(d)
         assert f["flip_events"] == 1 and f["run_start"].startswith("2026-11-17")
-        assert f["arms_due"] == datetime(2027, 5, 30, tzinfo=UTC), "ARMS_FROM 2026-12-01 + 180 days"
-        assert f["arms_counts"] == {k: (0, 0) for k, *_ in ARMS} and not f["arms_counts_met"]
+        assert f["arms_due"] is None and f["arms_counts"] == {}, "v4 trial (addendum d): ARMS_FROM unset"
     finally:
         _restore_history_db(h, saved, path)
 
@@ -6800,7 +6799,7 @@ def test_scanner_snapshot_uses_closed_bars_and_passes_numbers_only():
         assert d is None or all(v is None or isinstance(v, (int, float)) for v in d.values()), c
     # 8 values rounded to 2 decimals drift by at most 8 x 0.005
     assert abs(sum(d["ret_24h_vs_universe_pct"] for d in ctx["coins"].values() if d)) < 0.05
-    assert ctx["prompt"] == s.PROMPT_VERSION == "v3" and ctx["coins"]["ETH"]["funding_pct"] is not None
+    assert ctx["prompt"] == s.PROMPT_VERSION == "v4" and ctx["coins"]["ETH"]["funding_pct"] is not None
     eth = ctx["coins"]["ETH"]
     assert eth["ret_4h_pct"] == round(eth["ret_4h_pct"], 2), "returns are shown at 2 decimals"
     t = s.render_table(ctx)
@@ -6822,10 +6821,11 @@ def test_scanner_snapshot_uses_closed_bars_and_passes_numbers_only():
     e3 = ctx["coins"]["ETH"]
     assert e3["close_vs_ema200_1d_pct"] > 0 and e3["close_vs_ema50_1d_pct"] > 0 and e3["ret_30d_pct"] > 0, \
         "a rising coin sits above its daily EMAs (the forming 4h/1d bar is dropped)"
-    assert "HOW A PICK IS TRADED" in s.SYSTEM and "make money after costs" in s.SYSTEM
+    assert "HOW A PICK IS TRADED" in s.SYSTEM and "make over the next 24 hours after costs" in s.SYSTEM
     assert btc_row["taker_ratio"] == "null" and btc_row["basis_pct"] == "1.0"
     assert len(t) < 0.6 * len("Scanner input (JSON):\n" + json.dumps(ctx, indent=1)), "the table stays compact"
-    assert "CSV table" in s.SYSTEM and "leave out is NONE" in s.SYSTEM and "{} means NONE" in s.SYSTEM
+    assert "CSV table" in s.SYSTEM and "RANK EVERY coin" in s.SYSTEM and "There is no NONE" in s.SYSTEM
+    assert '"ranking"' in s.SYSTEM and "exactly once, best first" in s.SYSTEM and s.TOP_K == 2
     p = s.parse_picks('x {"BTC": {"side": "LONG", "confidence": 70, "reason": "ok"}} y', ["BTC", "ETH"])
     assert p["BTC"]["side"] == "LONG" and p["ETH"] == {"side": "NONE", "confidence": None, "reason": ""}
     assert all(v["side"] == "NONE" for v in s.parse_picks("{}", ["BTC", "ETH"]).values()), "{} = NONE for all"
@@ -6833,6 +6833,24 @@ def test_scanner_snapshot_uses_closed_bars_and_passes_numbers_only():
         try:
             s.parse_picks(bad, ["BTC"])
         except ValueError:
+            continue
+        raise AssertionError(bad)
+    # Prompt v4 (H-MA addendum d): a forced ranking, every coin once; the top 2 are the picks.
+    r = lambda *rows: json.dumps({"ranking": [{"coin": c, "side": sd, "confidence": cf, "reason": "r"}
+                                              for c, sd, cf in rows]})
+    p = s.parse_ranking("ok " + r(("ETH", "SHORT", 80), ("BTC", "LONG", 60), ("SOL", "LONG", 70)),
+                        ["BTC", "ETH", "SOL"])
+    assert [(c, p[c]["side"], p[c]["rank"], p[c]["lean"]) for c in ("ETH", "BTC", "SOL")] == \
+        [("ETH", "SHORT", 1, "SHORT"), ("BTC", "LONG", 2, "LONG"), ("SOL", "NONE", 3, "LONG")]
+    for bad in (r(("ETH", "SHORT", 80), ("BTC", "LONG", 60)),                          # a coin missing
+                r(("ETH", "SHORT", 80), ("ETH", "LONG", 60), ("SOL", "LONG", 1)),       # a repeat
+                r(("ETH", "NONE", 80), ("BTC", "LONG", 60), ("SOL", "LONG", 1)),        # no NONE in v4
+                r(("ETH", "SHORT", 101), ("BTC", "LONG", 60), ("SOL", "LONG", 1)),
+                r(("ETH", "SHORT", 8), ("BTC", "LONG", 6), ("XYZ", "LONG", 1)),         # unknown coin
+                '{"ETH": {"side": "LONG", "confidence": 5}}'):                           # the v3 shape
+        try:
+            s.parse_ranking(bad, ["BTC", "ETH", "SOL"])
+        except (ValueError, KeyError, TypeError):
             continue
         raise AssertionError(bad)
 
@@ -6851,8 +6869,8 @@ def test_scanner_run_once_stores_dedupes_and_logs_a_failure_as_data():
 
     def ask(prompt, system=None, provider=None, model=None, max_tokens=None, effort=None):
         seen.update(prompt=prompt, provider=provider, model=model, effort=effort)
-        return NS(text=json.dumps({"SOL": {"side": "LONG", "confidence": 60, "reason": "kuat"},
-                                   "XRP": {"side": "SHORT", "confidence": 55, "reason": "lemah"}}),
+        return NS(text=_v4_reply({"SOL": {"side": "LONG", "confidence": 60, "reason": "kuat"},
+                                  "XRP": {"side": "SHORT", "confidence": 55, "reason": "lemah"}}),
                   provider="anthropic", model="claude-opus-5-5", input_tokens=3000,
                   output_tokens=1000)
     cid = s.run_once(ask, get, db, now, usage)
@@ -6864,6 +6882,9 @@ def test_scanner_run_once_stores_dedupes_and_logs_a_failure_as_data():
     assert row[4] > row[0], "answer stored after the bar closed"
     picks = dict(con.execute("SELECT coin, side FROM scan_picks").fetchall())
     assert len(picks) == 9 and picks["SOL"] == "LONG" and picks["XRP"] == "SHORT" and picks["BTC"] == "NONE"
+    ranks = dict(con.execute("SELECT coin, rank FROM scan_picks").fetchall())
+    assert ranks["SOL"] == 1 and ranks["XRP"] == 2 and sorted(ranks.values()) == list(range(1, 10)), \
+        "v4 keeps the whole ranking; only the top 2 are picks"
     assert json.loads(open(usage).read())["purpose"] == "scanner"
     assert s.run_once(ask, get, db, now, usage) is None, "the same bar is never asked twice"
 
@@ -6971,7 +6992,7 @@ def test_scanner_hybrid_arm_adds_engine_fields_only_to_its_own_prompt_and_db():
 
     def ask(prompt, system=None, **k):
         seen.setdefault("systems", []).append(system)
-        return NS(text=json.dumps({"SOL": {"side": "LONG", "confidence": 50, "reason": "x"}}),
+        return NS(text=_v4_reply({"SOL": {"side": "LONG", "confidence": 50, "reason": "x"}}),
                   provider="anthropic", model="claude-opus-5-5", input_tokens=10, output_tokens=5)
     d = tempfile.mkdtemp()
     a, b, u = (os.path.join(d, n) for n in ("pure.db", "hyb.db", "u.jsonl"))
@@ -7056,7 +7077,7 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
 
     def ask(prompt, system=None, provider=None, model=None, effort=None, **k):
         seen.append((provider, model, effort, system, prompt))
-        return NS(text=json.dumps({"SOL": {"side": "LONG", "confidence": 50, "reason": "x"}}),
+        return NS(text=_v4_reply({"SOL": {"side": "LONG", "confidence": 50, "reason": "x"}}),
                   provider=provider, model=model, input_tokens=1300, output_tokens=500)
     d = tempfile.mkdtemp()
     u = os.path.join(d, "u.jsonl")
@@ -7068,8 +7089,7 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
     row = sqlite3.connect(os.path.join(d, "gemini_low.db")).execute("SELECT model, cost_usd FROM scan_cycles").fetchone()
     assert row[0] == "gemini-3.8-flash" and row[1] > 0
     assert [json.loads(x)["purpose"] for x in open(u)] == ["scanner", "scanner_gemini_low"]
-    assert s.ARMS_FROM == s.WINDOW_FROM == "2026-12-01T00:00:00+00:00", \
-        "set after every arm passed its trial gates (H-MA addendum b)"
+    assert s.ARMS_FROM is None, "prompt v4 runs its own trial first (H-MA addendum d)"
     saved_af, s.ARMS_FROM = s.ARMS_FROM, None
     try:
         assert s.arm_db("scanner.db", "2026-12-01T00:00:00+00:00", d).name == "scanner_trial.db"
@@ -7361,7 +7381,7 @@ def test_dashboard_shows_the_trial_databases_while_arms_from_is_unset():
     con = sc.connect(os.path.join(d, "scanner_trial.db"))
     con.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES (?,?,?)",
                 ("2026-11-28T21:05:12+00:00", "2026-11-28T21:00:00+00:00",
-                 json.dumps({"prompt": "v3", "bar_closed_utc": "2026-11-28 21:00", "coins": {}})))
+                 json.dumps({"prompt": "v4", "bar_closed_utc": "2026-11-28 21:00", "coins": {}})))
     con.commit(); con.close()
     sc.connect(os.path.join(d, "scanner.db")).close()                 # the scored one, empty
     h, saved, path = _temp_history_db()
@@ -7388,9 +7408,8 @@ def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures(
     get, now = _scanner_get()
     snap = s.snapshot(now, get)
     picks = {"SOL": {"side": "LONG", "confidence": 70, "reason": "x"},
-             "AVAX": {"side": "SHORT", "confidence": 55, "reason": "y"},
-             "ETH": {"side": "NONE", "confidence": 10, "reason": "z"}}
-    ask = lambda prompt, **k: NS(text=json.dumps(picks), provider="anthropic", model="claude-opus-5-5",
+             "AVAX": {"side": "SHORT", "confidence": 55, "reason": "y"}}
+    ask = lambda prompt, **k: NS(text=_v4_reply(picks), provider="anthropic", model="claude-opus-5-5",
                                  input_tokens=10, output_tokens=5)
     d = tempfile.mkdtemp()
     pure, rnd, u = (os.path.join(d, n) for n in ("pure.db", "rnd.db", "u.jsonl"))
@@ -7413,6 +7432,16 @@ def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures(
     assert {c: p["side"] for c, p in again.items()} == {c: sd for c, sd, _ in got}, "seeded by the bar"
     assert len([json.loads(x) for x in open(u)]) == 1, "no usage line for the random arm"
     assert con.execute("SELECT COUNT(*) FROM scan_positions").fetchone()[0] >= 1, "it trades its own books"
+
+
+def _v4_reply(top, coins=None):
+    """A prompt-v4 reply: the `top` picks ranked first (in order), every other coin after."""
+    import json
+    from agents.scanner import UNIVERSE
+    rows = [{"coin": c, "side": p["side"], "confidence": p["confidence"], "reason": p.get("reason", "")}
+            for c, p in top.items()]
+    rows += [{"coin": c, "side": "LONG", "confidence": 10, "reason": ""} for c in (coins or UNIVERSE) if c not in top]
+    return json.dumps({"ranking": rows})
 
 
 def _before_scanner_reset(fn):
@@ -7747,7 +7776,7 @@ def test_scanner_reset_carries_old_positions_and_restarts_every_window():
     old, new = "2026-11-28T10:00:00+00:00", "2026-11-29T02:00:00+00:00"
     for bar in (old, new):
         con.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES (?,?,?)",
-                    (bar, bar, json.dumps({"bar_closed_utc": bar, "prompt": "v3"})))
+                    (bar, bar, json.dumps({"bar_closed_utc": bar, "prompt": "v4"})))
     con.execute("INSERT INTO scan_picks (cycle_id, coin, side, confidence) VALUES (1,'SOL','LONG',60),(2,'ETH','SHORT',60)")
     books = (("SOL", old, old, 40.0), ("ADA", old, None, None), ("ETH", new, new, 2.5), ("XRP", new, None, None))
     for coin, opened, closed, pnl in books:
@@ -7768,7 +7797,7 @@ def test_scanner_reset_carries_old_positions_and_restarts_every_window():
     only_old = root / "data" / "old" / "scanner.db"; only_old.parent.mkdir()
     c = connect(only_old)
     c.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES (?,?,?)",
-              (old, old, json.dumps({"bar_closed_utc": old, "prompt": "v3"})))
+              (old, old, json.dumps({"bar_closed_utc": old, "prompt": "v4"})))
     c.commit(); c.close()
     tp = {t["name"]: t for t in dsh.test_progress(only_old, datetime(2026, 11, 28, 18, tzinfo=UTC))}
     assert tp["4 AI vs acak (Claude & Gemini, low & high)"]["eta"] is None, \
@@ -7875,8 +7904,8 @@ def test_scanner_eval_excess_day_unit_verdict_and_leakage():
     db = os.path.join(tempfile.mkdtemp(), "s.db")
     con = connect(db)
     for i, (ctx, err) in enumerate(((None, None), ({"bar_closed_utc": "x"}, None),
-                                    ({"bar_closed_utc": "x", "prompt": "v3"}, None),
-                                    ({"bar_closed_utc": "x", "prompt": "v3"}, "APIError")), 1):
+                                    ({"bar_closed_utc": "x", "prompt": "v4"}, None),
+                                    ({"bar_closed_utc": "x", "prompt": "v4"}, "APIError")), 1):
         con.execute("INSERT INTO scan_cycles (timestamp, bar_close, error, context) VALUES (?,?,?,?)",
                     ("2026-11-18T10:06:00+00:00", f"2026-11-18T{i:02d}:00:00+00:00", err,
                      json.dumps(ctx) if ctx else None))
@@ -7984,7 +8013,7 @@ def test_scanner_diag_parts_on_synthetic_data_follow_the_prereg():
             "taker_ratio": 1.0}
     for k, (pick, high) in enumerate(plan):
         t = times[k]
-        ctx = {"bar_closed_utc": t.strftime("%Y-%m-%d %H:%M"), "prompt": "v3", "coins": {}}
+        ctx = {"bar_closed_utc": t.strftime("%Y-%m-%d %H:%M"), "prompt": "v4", "coins": {}}
         for c in coins:
             f = 0.05 if (c == pick and high) else (-0.05 if c == pick else 0.0)
             ctx["coins"][c] = {**base, "funding_pct": f,
@@ -8107,7 +8136,7 @@ def test_dashboard_reads_only_binds_locally_and_survives_a_broken_panel():
             c2.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES ('x', '2026-11-17T23:00:00+00:00', '{}')")
             for i, day in enumerate(days):
                 cid = c2.execute("INSERT INTO scan_cycles (timestamp, bar_close, context) VALUES ('x', ?, ?)",
-                                 (f"{day}T0{i}:00:00+00:00", json.dumps({"prompt": "v3"}))).lastrowid
+                                 (f"{day}T0{i}:00:00+00:00", json.dumps({"prompt": "v4"}))).lastrowid
                 c2.execute("INSERT INTO scan_picks (cycle_id, coin, side) VALUES (?, 'SOL', 'LONG'), (?, 'ETH', 'NONE')", (cid, cid))
             c2.commit(); c2.close()
         import agents.scanner as scm

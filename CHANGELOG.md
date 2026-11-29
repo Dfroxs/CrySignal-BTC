@@ -4,6 +4,32 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-29 — Scanner prompt v4: a forced ranking, top 2 traded (H-MA addendum d)
+
+**Why: data yield.** In the v3 trial, Claude low picked about 3 coins a day, so H-MA would
+very likely have ended INCONCLUSIVE for lack of picks. This was read from pick counts only.
+
+**What changed:**
+- **Prompt v4** (`agents/scanner.py`):
+  - The model ranks every coin every hour, best first, each with a side, a confidence and a
+    reason. There is no NONE.
+  - `parse_ranking` rejects a ranking that misses a coin, repeats one, names an unknown one,
+    or has a bad side or confidence.
+  - The `TOP_K = 2` coins ranked first are the picks. The rest are stored as NONE with
+    their `rank` and `lean`, in new `scan_picks` columns added by `connect`.
+  - Expected yield: about 48 picks a day per arm.
+- **`ARMS_FROM` is None again.** v4 runs its own 24-cycle trial in the trial twins, under
+  the same health gates. The window opens at the first midnight a deploy can reach after a
+  pass.
+- **Unchanged:** the random arm still deals Claude low's picks, so it now deals 2 per
+  cycle. The books, rules and statistics are as they were.
+- **Tests:** a `_v4_reply` helper, fixtures moved to v4, and parser tests.
+
+**Expected effect:**
+- **Cost:** a little more output per call, because every coin now gets a reason.
+- **Telegram:** the digest, sent when a position opens or closes, is likely to come almost
+  every hour once the window opens.
+
 ## 2026-11-29 — H-MA: both high-effort arms stopped before the window (owner, addendum c)
 
 **The owner's call,** made before ARMS_FROM and from the trial's cost and latency only. No
