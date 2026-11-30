@@ -640,7 +640,7 @@ BOOK_COST_PP = BOOKS["futures"]["cost_pp"]
 # Moved 2026-11-28 (owner, cost): the model went from Opus 5.5 to Sonnet 5.5, and a new model
 # is a new test, so every window and book restarts at the first UTC day of Sonnet cycles.
 # Moved 2026-11-29 (H-MA addendum b) to the then-planned ARMS_FROM. Prompt v4 (addendum d)
-# reset ARMS_FROM; both move together again after the v4 trial passes.
+# reset ARMS_FROM; the v4 trial passed 2026-11-30 (addendum e) and both are this bar again.
 WINDOW_FROM = "2026-12-01T00:00:00+00:00"
 
 # Multi-arm window (prereg 2026-11-28-multiarm-scanner). None = phase 0, the trial: every arm,
@@ -648,8 +648,8 @@ WINDOW_FROM = "2026-12-01T00:00:00+00:00"
 # balance. Set to a UTC midnight, in an addendum, only after every arm's health gates pass;
 # WINDOW_FROM moves to the same bar then. Set 2026-11-29 (addendum b) after the v3 trial
 # passed, then reset to None the same day (addendum d): prompt v4 is a new prompt, so its
-# own 24-cycle trial comes first.
-ARMS_FROM = None
+# own 24-cycle trial came first. Set again 2026-11-30 (addendum e) after the v4 trial passed.
+ARMS_FROM = "2026-12-01T00:00:00+00:00"
 
 
 def active_db_names(now_iso):
