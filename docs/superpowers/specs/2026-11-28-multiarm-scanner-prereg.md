@@ -274,3 +274,39 @@ before scoring day.
   that dependence. Nothing changes.
 - **H-SCD** (diagnosis, after H-MA, on claude_low) reads the same v4 picks. Its parts and
   mimics are unchanged: a pick is still a LONG or SHORT on a coin and a bar.
+
+## Addendum 2026-11-30e: the window opens 2026-12-01 00:00 UTC, set at 18 of 24 v4 cycles (owner, before it)
+
+**Health read 2026-11-30 15:33 UTC,** on v4 cycles only (bars 2026-11-29 22:00 to 2026-11-30
+15:00). Health only: no return and no position outcome was looked at.
+
+| arm | v4 cycles | errors | latency median / max | cost so far |
+|---|---|---|---|---|
+| claude_low | 18 | 0 | 6.6 / 8.4 s | $0.40 |
+| gemini_low | 18 | 0 | 6.2 / 6.8 s | $0.065 |
+| random | 18 | 0 | — | $0 |
+
+Every cycle held 2 picks and 9 ranked rows per AI arm.
+
+**The owner chose 2026-12-01 00:00 UTC and asked to merge now,** before the 24th cycle
+(21:00 UTC). Waiting for it would have left a merge window of 04:12 to 07:00 in the owner's
+time zone. This departs from addendum d's order ("on a pass, set ..."), and is recorded as
+the owner's decision.
+
+**Why it is safe to set early:** `arm_db` routes a cycle by its bar. Every bar before
+2026-12-01 00:00 UTC still goes to the trial twins, so nothing before the window changes.
+
+**The 24-cycle gate is still read,** at 2026-11-30 21:12 UTC, with the same criteria:
+≥ 24 v4 cycles, error share ≤ 5%, latency median ≤ 60 s and max ≤ 300 s.
+- **Every arm passes:** nothing changes.
+- **An AI arm fails:** it is dropped from H-MA in an addendum, as phase 0 prescribes. Its
+  scored cycles are never scored. If claude_low fails, the random arm (which deals its picks)
+  is dropped with it, and H-MA is re-planned in its own addendum.
+
+**`ARMS_FROM` and `WINDOW_FROM` are 2026-12-01 00:00 UTC.** What follows from that date:
+- The 180-day bound is 2027-05-30.
+- The 1-month checkpoint is about 2026-12-31.
+- The AI books and the random book start at $1,000 from 2026-12-01. Every older position
+  in the scored databases is carried.
+
+Nothing else changes.

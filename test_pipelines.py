@@ -4692,7 +4692,8 @@ def test_scoring_day_runs_each_test_once_when_due_and_never_early():
         json.dump({"started_at": "2026-11-17T18:44:50+00:00"}, open(os.path.join(d, "data", "paper_run_manifest.json"), "w"))
         f = sd.collect_facts(d)
         assert f["flip_events"] == 1 and f["run_start"].startswith("2026-11-17")
-        assert f["arms_due"] is None and f["arms_counts"] == {}, "v4 trial (addendum d): ARMS_FROM unset"
+        assert f["arms_due"] == datetime(2027, 5, 30, tzinfo=UTC), "ARMS_FROM 2026-12-01 + 180 days (addendum e)"
+        assert f["arms_counts"] == {k: (0, 0) for k, *_ in ARMS} and not f["arms_counts_met"]
     finally:
         _restore_history_db(h, saved, path)
 
@@ -7089,7 +7090,8 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
     row = sqlite3.connect(os.path.join(d, "gemini_low.db")).execute("SELECT model, cost_usd FROM scan_cycles").fetchone()
     assert row[0] == "gemini-3.8-flash" and row[1] > 0
     assert [json.loads(x)["purpose"] for x in open(u)] == ["scanner", "scanner_gemini_low"]
-    assert s.ARMS_FROM is None, "prompt v4 runs its own trial first (H-MA addendum d)"
+    assert s.ARMS_FROM == s.WINDOW_FROM == "2026-12-01T00:00:00+00:00", \
+        "set after the v4 trial passed its health gates (H-MA addendum e)"
     saved_af, s.ARMS_FROM = s.ARMS_FROM, None
     try:
         assert s.arm_db("scanner.db", "2026-12-01T00:00:00+00:00", d).name == "scanner_trial.db"

@@ -90,6 +90,10 @@ in its 24h lack the three new variants.
   - **After ≥ 24 v4 cycles per arm,** read the health gates on v4 cycles only, never returns.
   - **Pass:** set `ARMS_FROM = WINDOW_FROM` to the first midnight a deploy can reach, with
     an addendum.
+- **2026-11-30: the v4 trial passed** (addendum e). **The scored window opens 2026-12-01
+  00:00 UTC** (owner's choice). Every arm writes to its scored database from that bar on.
+  Scoring: once both AI arms have 90 days with picks and 300 picks, or on 2027-05-30.
+  After the pull, restart `spotsignal-dash` (it reads `ARMS_FROM` at import).
 - **VPS:** the `SCANNER_MODEL` line in `.env` is now ignored, and the owner can delete it.
 
 **2026-11-28: scanner prompt v3** (H-SC addendum 2026-11-28b).

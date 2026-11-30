@@ -176,8 +176,12 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
     tetap disimpan.
   - Alasannya, di v3 Claude low hanya memilih sekitar 3 koin per hari. Datanya terlalu
     sedikit untuk dinilai.
-  - Karena prompt-nya baru, uji coba kesehatan 24 cycle diulang. Jendela penilaian mulai
-    tengah malam UTC setelah uji coba lolos, bukan lagi 1 Desember.
+  - Karena prompt-nya baru, uji coba kesehatan 24 cycle diulang.
+- 2026-11-30 uji coba v4 lolos (addendum e): semua akun 0 error dan jauh di bawah batas
+  latensi. Jendela yang dinilai mulai 1 Desember 2026 00:00 UTC (07:00 WIB), pilihan
+  pemilik. Semua saldo buku demo mulai $1.000 dari situ; posisi sebelumnya "carried".
+  Penilaian H-MA: begitu kedua AI punya 90 hari berisi pilihan dan 300 pilihan, atau paling
+  lambat 30 Mei 2027.
 - 2026-11-28 prompt v3: scanner AI sekarang juga melihat aturan trade-nya sendiri (stop,
   target, 24 jam, biaya), posisi yang sedang terbuka di bukunya, tren 4 jam dan harian,
   perubahan funding/OI/L/S/taker, baris pasar (Fear & Greed, dominasi BTC, DXY, S&P, VIX,

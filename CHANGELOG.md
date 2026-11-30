@@ -4,6 +4,26 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-11-30 — H-MA v4 window opens 2026-12-01 00:00 UTC (addendum e)
+
+**The owner chose 1 Dec and asked to merge at 18 of 24 v4 trial cycles.** Health so far, on
+v4 cycles only, with no return looked at:
+- **claude_low:** 18 cycles, 0 errors, latency median 6.6 s and max 8.4 s, $0.40.
+- **gemini_low:** 18 cycles, 0 errors, 6.2 s and 6.8 s, $0.065.
+- **random:** 18 cycles, 0 errors.
+
+**What changed:**
+- `agents/scanner.py`: `ARMS_FROM = WINDOW_FROM = "2026-12-01T00:00:00+00:00"`. Bars before
+  that still go to the trial twins, so an early deploy changes nothing before the window.
+- **Prereg addendum e:** the decision, and the rule if the 24-cycle gate (read 21:12 UTC)
+  fails: that arm is dropped in an addendum.
+- **Tests:** the v4 trial assertion and the scoring-day facts now expect 2026-12-01 and its
+  180-day bound, 2027-05-30.
+- `PAPER_RUN.md`, `CLAUDE.md` and the Q&A knowledge are updated.
+
+**Deploy:** pull, then restart `spotsignal-dash` (it reads `ARMS_FROM` at import). The
+scanner needs no restart; the cron reads the file each hour.
+
 ## 2026-11-29 — Scanner prompt v4: a forced ranking, top 2 traded (H-MA addendum d)
 
 **Why: data yield.** In the v3 trial, Claude low picked about 3 coins a day, so H-MA would

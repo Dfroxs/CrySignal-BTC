@@ -310,7 +310,7 @@ that are indistinguishable.
   The hybrid arm (Claude + engine score, H-SC2) stopped 2026-11-28 and is never scored.
   `scanner_hybrid.db` stays as history and in the backups; `--hybrid` still runs it.
 
-  `WINDOW_FROM` (set together with `ARMS_FROM` after the v4 trial) is the one boundary for the books' balances and the
+  `WINDOW_FROM` (set together with `ARMS_FROM`, 2026-12-01, after the v4 trial) is the one boundary for the books' balances and the
   H-SC and H-SCD windows. Older positions are "carried": they run out but count in
   no balance, and they hold their coin's slot. To move the boundary again, change that one
   constant, add prereg addenda, and wrap fixture-dated tests with `_before_scanner_reset`.
@@ -321,7 +321,8 @@ that are indistinguishable.
   - **The alarm and the ops report watch only the databases the cron currently writes**
     (`active_db_names`).
   - **It is set,** together with `WINDOW_FROM`, only after every arm's health gates pass.
-    The v3 trial passed 2026-11-29 (addendum b), but prompt v4 (addendum d) reset it to None for its own trial.
+    The v3 trial passed 2026-11-29 (addendum b), prompt v4 (addendum d) reset it to None for its own trial,
+    and the v4 trial passed 2026-11-30 (addendum e): `ARMS_FROM = WINDOW_FROM = 2026-12-01 00:00 UTC`.
   - **Without `GEMINI_API_KEY`** the Gemini arms are skipped.
 - **Dashboard** (`agents/dashboard.py`, user unit `spotsignal-dash`, `127.0.0.1:8080`, read-only):
   - tabs per method, each with a "Cara kerja" box;
