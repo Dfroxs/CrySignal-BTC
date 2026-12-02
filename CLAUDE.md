@@ -335,7 +335,9 @@ that are indistinguishable.
 - **Q&A bot** (`spotsignal-qa`): reads `agents/qa_knowledge.md` on every question, so no
   restart is needed for knowledge edits.
 - **Cron jobs:** alarm `:10`; backup 03:00; report 03:30; derivs archive 03:40; scoring day
-  04:20, which runs each scorer once when it is due; news archive `:03`.
+  04:20, which runs each scorer once when it is due; news archive `:03`; trend forward
+  00:10 (H-TF2, `agents/trend_forward.py`, Donchian 20/10 states of the 9 coins into
+  `data/trend_forward.db`; no orders, no AI).
 - **Secrets:** the Telegram token travels in URLs. Any process that configures logging calls
   `notifier.common.install_log_redaction()` so it never lands in a log.
 

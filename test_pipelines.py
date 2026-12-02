@@ -7675,6 +7675,202 @@ def test_scanner_book_levels_are_rule_e2():
     assert s.ARMS_FROM == s.WINDOW_FROM == "2026-12-04T00:00:00+00:00", "the window restarts with the levels"
 
 
+def test_regime_exits_labels_without_lookahead_and_selects_per_prereg():
+    """H-EXR (prereg 2026-12-03-regime-exits): ADX reads trends; regime labels use closed bars
+    only; trades are H-EX's (both sides, symmetric rules net the cost); discovery needs 2/3 of
+    >= 12 eligible cells; confirmation is Bonferroni over the selected pairs."""
+    import numpy as np
+    import pandas as pd
+    import scripts.regime_exits_eval as rx
+    assert set(rx.RULES) == {"E0", "E1", "E2", "E3", "E4", "E5", "M1", "M2"}
+    assert rx.RULES["M1"] == (1.5, 0.75, None, 24) and rx.RULES["M2"] == (2.0, 1.0, None, 24)
+    assert rx.DISCOVERY_YEARS == (2024, 2025) and rx.CONFIRM_YEARS == (2022, 2023)
+    n = 400
+    up = np.linspace(100, 200, n)
+    a_tr = rx.adx(up + 0.5, up - 0.5, up)
+    rng = np.random.default_rng(2)
+    flat = 100 + rng.normal(0, 0.5, n)
+    a_fl = rx.adx(flat + 0.6, flat - 0.6, flat)
+    assert a_tr[-1] > 40 and a_fl[-1] < 25, (a_tr[-1], a_fl[-1])
+    idx = pd.date_range("2024-01-01", periods=24 * 60, freq="h")
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.004, len(idx))))
+    df = pd.DataFrame({"open": c, "high": c * 1.003, "low": c * 0.997, "close": c, "volume": 1.0}, index=idx)
+    reg = rx.regime_series(df)
+    i = 24 * 40 + 5
+    bumped = df.copy()
+    bumped.iloc[i + 1:, :4] *= np.linspace(1, 3, len(df) - i - 1)[:, None]
+    reg2 = rx.regime_series(bumped)
+    assert reg.iloc[: i + 1].fillna(-1).equals(reg2.iloc[: i + 1].fillna(-1)), "no label reads a later bar"
+    assert reg.vol.iloc[:740].isna().all(), "30 days of ATR history before a volatility label"
+    assert set(reg.trend.dropna()) <= {"TREND", "RANGE"} and set(reg.vol.dropna()) <= {"VOL_HIGH", "VOL_LOW"}
+    smooth = pd.DataFrame({"open": c, "high": c, "low": c, "close": c, "volume": 1.0}, index=idx)
+    t = rx.trades(smooth, rx.regime_series(smooth), "2024-01-20", "2024-02-20 23:00", rules={"E2": rx.RULES["E2"]})
+    pair = t.groupby("entry").net.sum()
+    assert np.allclose(pair.values, -0.40), "a symmetric rule's LONG+SHORT pair nets twice the cost"
+    assert set(t.columns) >= {"trend", "vol"} and set(t.side) == {"LONG", "SHORT"}
+    # discovery: 2/3 of >= 12 eligible cells, the highest pooled mean among qualifiers
+    def cell(win, trend="TREND", n_e=70):
+        rows = []
+        for k in range(n_e):
+            e = pd.Timestamp("2024-03-01") + pd.Timedelta(hours=8 * k)
+            for rid in ("E2", "M1"):
+                val = win if rid == "M1" else -0.2
+                rows += [{"rule": rid, "entry": e, "side": sd, "net": val, "outcome": "TIME", "hours": 24,
+                          "trend": trend, "vol": None} for sd in ("LONG", "SHORT")]
+        return pd.DataFrame(rows)
+    cells = {(f"C{j}", 2024): cell(0.1 if j < 9 else -0.1) for j in range(13)}
+    d = rx.discovery(cells, rules={"E2": None, "M1": None})
+    assert d["TREND"]["selected"] == "M1" and d["TREND"]["rules"]["M1"]["positive"] == 9
+    assert d["RANGE"]["selected"] is None, "no eligible cells in RANGE"
+    few = {k: v for k, v in list(cells.items())[:11]}
+    assert rx.discovery(few, rules={"E2": None, "M1": None})["TREND"]["selected"] is None, "fewer than 12 cells"
+    thin = {k: cell(0.1, n_e=50) for k in cells}
+    assert rx.discovery(thin, rules={"E2": None, "M1": None})["TREND"]["selected"] is None, "< 60 entries per cell"
+    seven = {(f"C{j}", 2024): cell(0.1 if j < 8 else -0.1) for j in range(13)}
+    assert rx.discovery(seven, rules={"E2": None, "M1": None})["TREND"]["selected"] is None, "8 of 13 < ceil(26/3)"
+    # confirmation: Bonferroni percentile, pooled > 0, 2/3 of cells
+    conf = {(f"C{j}", 2022): cell(0.3) for j in range(12)}
+    x = rx.confirmation(conf, "TREND", "M1", k=2)
+    assert x["verdict"] == "PASS" and abs(x["pct"] - 2.5) < 1e-12
+    bad = {(f"C{j}", 2022): cell(0.3 if j < 7 else -0.3) for j in range(12)}
+    assert rx.confirmation(bad, "TREND", "M1", k=1)["verdict"] == "FAIL", "7 of 12 < 8"
+
+
+def test_xs_momentum_ranks_charges_turnover_and_scores_per_prereg():
+    """H-XS (prereg 2026-12-03-cross-sectional): daily closes are the 23:00 bar's close at
+    00:00; momentum is long the strongest, reversal long the weakest; a kept leg costs
+    nothing, a new one 0.10 pp; PASS needs both windows > 0 and Holm."""
+    import numpy as np
+    import pandas as pd
+    import scripts.xs_momentum_eval as xs
+    assert xs.TESTS["H-XS-M"] == (21, 7, 0, False, 4) and xs.TESTS["H-XS-R"] == (1, 1, None, True, 7)
+    assert xs.WINDOWS == {"discovery": ("2022-01-01", "2023-12-31"), "confirmation": ("2024-01-01", "2025-12-31")}
+    h = pd.date_range("2022-01-01", periods=48, freq="h")
+    bars = {"A": pd.DataFrame({"close": np.arange(48.0) + 1}, index=h)}
+    dc = xs.daily_closes(bars)
+    assert list(dc.index) == [pd.Timestamp("2022-01-02"), pd.Timestamp("2022-01-03")] and list(dc.A) == [24.0, 48.0]
+    days = pd.date_range("2022-01-01", periods=200, freq="D")
+    drift = {"A": 0.02, "B": 0.01, "C": 0.0, "D": -0.01, "E": -0.02}       # persistent ranks
+    px = pd.DataFrame({c: 100 * np.exp(np.arange(200) * g) for c, g in drift.items()}, index=days)
+    dates = xs.rebalances(px, "2022-02-01", "2022-06-30", 0)
+    assert all(t.weekday() == 0 for t in dates)
+    m = xs.run(px, dates, 21, 7)
+    assert m.long.iloc[0] == ["A", "B"] and m.short.iloc[0] == ["D", "E"], "long the strongest"
+    assert (m.gross > 0).all()
+    assert m.cost.iloc[0] == 0.40 and (m.cost.iloc[1:] == 0).all(), "kept legs cost nothing"
+    r = xs.run(px, dates, 21, 7, reverse=True)
+    assert r.long.iloc[0] == ["D", "E"] and (r.gross < 0).all(), "reversal is long the weakest"
+    early = xs.run(px, [pd.Timestamp("2022-01-05")], 21, 7)
+    assert early.empty, "no lookback in the data: skipped"
+    gaps = px.copy(); gaps.loc[:, ["C", "D"]] = np.nan
+    assert xs.run(gaps, dates, 21, 7).empty, "fewer than 2n coins priced: skipped"
+    rng = np.random.default_rng(4)
+    rw = pd.DataFrame(100 * np.exp(np.cumsum(rng.normal(0, 0.03, (900, 9)), axis=0)),
+                      index=pd.date_range("2022-01-01", periods=900, freq="D"), columns=list("ABCDEFGHI"))
+    base = xs.random_baseline(rw, xs.rebalances(rw, "2022-03-01", "2024-03-01", None), 1, 1, draws=20)
+    assert abs(base["gross_mean"]) < 0.2 and base["net_mean"] < base["gross_mean"]
+    mean, ci, p = xs.boot(np.full(50, 0.3), 4, n_boot=200)
+    assert abs(mean - 0.3) < 1e-12 and p == 0.0
+    st = lambda d, c, p: {"discovery": {"mean": d}, "confirmation": {"mean": c, "p": p}}
+    v = xs.verdicts({"H-XS-M": st(0.2, 0.3, 0.01), "H-XS-R": st(0.2, -0.1, 0.9)})
+    assert v == {"H-XS-M": "PASS", "H-XS-R": "FAIL"}, v
+    assert xs.verdicts({"H-XS-M": st(-0.1, 0.3, 0.001), "H-XS-R": st(0.1, 0.1, 0.5)}) == \
+        {"H-XS-M": "INCONCLUSIVE", "H-XS-R": "INCONCLUSIVE"}
+    assert xs.verdicts({"H-XS-M": st(0.2, 0.3, 0.04), "H-XS-R": st(0.2, 0.3, 0.04)})["H-XS-M"] == "INCONCLUSIVE", \
+        "Holm: the smaller p must clear 0.025"
+    # H-XS2 (prereg 2026-12-03-xs-replication): the same rule on the 2026 Mondays, one test
+    assert xs.REPL_WINDOW == ("2026-01-05", "2026-11-23")
+    d26 = pd.date_range("2025-11-02", "2026-12-01", freq="D")
+    px26 = pd.DataFrame({c: 100 * np.exp(np.arange(len(d26)) * g) for c, g in drift.items()}, index=d26)
+    cnt = xs.replication(px26, count_only=True)
+    assert cnt["n"] == 47 and cnt["first"].startswith("2026-01-05") and cnt["last"].startswith("2026-11-23")
+    res = xs.replication(px26, n_boot=200)
+    assert res["verdict"] == "PASS" and res["mean"] > 0, "persistent ranks: momentum wins"
+    wk = ((d26 - pd.Timestamp("2025-11-03")).days // 7) % 2          # weeks start on Mondays
+    step = np.where(wk == 0, 1.0, -1.0)
+    zig = pd.DataFrame({c: 100 * np.exp(np.cumsum(step) * g) for c, g in drift.items()}, index=d26)
+    assert xs.replication(zig, n_boot=200)["verdict"] == "FAIL", "ranks that flip every week: momentum loses"
+
+
+def test_trend_eval_is_nakhodas_donchian_and_criteria():
+    """H-TF1 (prereg 2026-12-03-trend-donchian): the Donchian 20/10 state from earlier bars
+    only, traded a bar later; costs per switch; random masks keep the switch count and time
+    in market; matched() lands on a 35% drawdown; the three criteria decide PASS."""
+    import numpy as np
+    import pandas as pd
+    import scripts.trend_eval as te
+    assert te.COINS == ("XRP", "ADA", "LINK", "AVAX") and not set(te.COINS) & set(te.OVERLAP)
+    assert (te.ENTRY_LEN, te.EXIT_LEN, te.WARMUP_BARS, te.COST_PER_SWITCH, te.TARGET, te.SEEDS) == (20, 10, 30, 0.0015, 35.0, 200)
+    n = 80
+    c = np.r_[np.full(25, 100.0), np.linspace(100, 130, 20), np.linspace(130, 90, 35)]
+    df = pd.DataFrame({"high": c + 1, "low": c - 1, "close": c}, index=np.arange(n) * 86_400_000)
+    st = te.donchian_state(df)
+    first_in = int(np.argmax(st.to_numpy() == 1.0))
+    assert c[first_in] > (c[first_in - 20:first_in] + 1).max(), "entry needs a close above the prior 20 highs"
+    assert st.iloc[:first_in].eq(0).all()
+    out = int(first_in + np.argmax(st.to_numpy()[first_in:] == 0.0))
+    assert c[out] < (c[out - 10:out] - 1).min(), "exit on a close below the prior 10 lows"
+    assert te.donchian(df).iloc[first_in + 1] == 1.0 and te.donchian(df).iloc[first_in] == 0.0, "traded a bar later"
+    bumped = df.copy(); bumped.iloc[first_in + 1:, :] *= 3
+    assert te.donchian_state(bumped).iloc[:first_in + 1].equals(st.iloc[:first_in + 1]), "no later bar read"
+    w = pd.Series(0.0, index=df.index); w.iloc[40:50] = 1.0
+    eq = te.run_allocation(df["close"], w, cost=0.01)
+    assert abs(eq.iloc[40] - c[40] / c[39] * 0.99) < 1e-12 and te.switch_count(w) == 2, "a held bar earns its return, a switch pays once"
+    assert abs(eq.iloc[39] - 1.0) < 1e-12, "in cash, equity stands still"
+    idx = np.arange(2000) * 86_400_000
+    rw = te.random_weights(idx, 40, 0.35, 3)
+    assert te.switch_count(rw) == 40 and abs(rw.iloc[31:].mean() - 0.35) < 0.001, "matched switches and time"
+    rng = np.random.default_rng(9)
+    px = 100 * np.exp(np.cumsum(rng.normal(0.0005, 0.04, 1500)))
+    f = {"X": pd.DataFrame({"high": px * 1.01, "low": px * 0.99, "close": px}, index=np.arange(1500) * 86_400_000)}
+    a, r = te.matched(f, ["X"], 0.0015, None)
+    assert r["converged"] and abs(abs(r["max_drawdown"]) - 35.0) < 1.0
+    assert abs(te.annualised_edge(21.0, 10.0, 1.0) - 0.1) < 1e-12 and te.annualised_edge(-120, 10, 1) < 0
+    v = te.verdict({k: f["X"] for k in ("A", "B", "C", "D")}, ("A", "B", "C", "D"), 0.0015, seeds=3)
+    assert v["verdict"] in ("PASS", "FAIL") and set(v["fails"]) <= {"edge", "breadth", "random"}
+    assert (v["verdict"] == "PASS") == (not v["fails"])
+
+
+def test_trend_forward_records_closed_bars_once_and_never_trades():
+    """H-TF2: the daily job drops the forming bar, records donchian_state for the last closed
+    day, writes each (day, coin) once, skips a coin whose fetch fails (never cash), and has no
+    order path."""
+    import os
+    import sqlite3
+    import tempfile
+    import numpy as np
+    import agents.trend_forward as tf
+    from scripts.trend_eval import donchian_state
+    import pandas as pd
+    day = 86_400_000
+    now = 1_800_000_000_000 // day * day + 10 * 60_000             # 00:10 UTC
+    def bars(base):
+        c = base * 1.02 ** np.arange(61)                     # each close tops the prior highs
+        return [[now - (60 - k) * day, c[k], c[k] * 1.01, c[k] * 0.99, c[k], 1.0] for k in range(61)]
+    calls = []
+    def fetch(sym, tf_, n):
+        calls.append((sym, tf_, n))
+        if sym == "DOGE/USDT":
+            raise RuntimeError("network")
+        return bars(100.0)
+    con = tf.connect(os.path.join(tempfile.mkdtemp(), "t.db"))
+    out = tf.run(fetch, con, now_ms=now)
+    assert set(out) == set(tf.COINS) - {"DOGE"}, "a failed fetch is skipped, not recorded as cash"
+    assert calls[0] == ("BTC/USDT", "1d", tf.BARS)
+    rows = con.execute("SELECT day, coin, close, state FROM trend_days").fetchall()
+    assert len(rows) == 8 and "DOGE" not in {r[1] for r in rows}
+    df = tf.closed_daily(bars(100.0), now)
+    assert df.index[-1] + day <= now and len(df) == 60, "the forming bar is dropped"
+    assert rows[0][3] == float(donchian_state(df).iloc[-1]) == 1.0, "a steady rise is held"
+    assert rows[0][0] == pd.Timestamp(df.index[-1], unit="ms").strftime("%Y-%m-%d")
+    tf.run(fetch, con, now_ms=now)
+    assert con.execute("SELECT COUNT(*) FROM trend_days").fetchone()[0] == 8, "a rerun writes nothing new"
+    assert con.execute("SELECT value FROM meta WHERE key='first_day'").fetchone()[0] == rows[0][0]
+    src = open(tf.__file__).read()
+    assert not any(w in src for w in ("create_order", "open_position", "trading.")), "no order path"
+    assert "trend_forward" in open(os.path.join(os.path.dirname(tf.__file__), "..", "deploy", "backup_db.sh")).read()
+
+
 def _v4_reply(top, coins=None):
     """A prompt-v4 reply: the `top` picks ranked first (in order), every other coin after."""
     import json
@@ -8908,6 +9104,10 @@ if __name__ == "__main__":
     run("H-SS sell-side gates: pooled, per prereg", test_sell_side_gates_pools_sells_and_scores_per_prereg)
     run("H-LV live fields: window, features, Holm", test_hlv_scores_only_unseen_cycles_with_its_features_and_verdicts)
     run("scanner book levels: rule E2, window moved", test_scanner_book_levels_are_rule_e2)
+    run("H-EXR regime exits: labels, trades, verdicts", test_regime_exits_labels_without_lookahead_and_selects_per_prereg)
+    run("H-XS cross-sectional: ranks, turnover, Holm", test_xs_momentum_ranks_charges_turnover_and_scores_per_prereg)
+    run("H-TF Donchian: Nakhoda rule + criteria", test_trend_eval_is_nakhodas_donchian_and_criteria)
+    run("H-TF2 forward: closed bars, once, no trading", test_trend_forward_records_closed_bars_once_and_never_trades)
 
     print(f"\n{'══' * 20}")
     total = PASS + FAIL

@@ -63,6 +63,18 @@ in its 24h lack the three new variants.
 - **Earliest clean start:** 2027-02-18 18:00 UTC, after H-VG. An earlier start truncates
   H-VG and H-VR/H-BS, and is the owner's call.
 
+**2026-12-03: H-TF2 trend forward record** (prereg `2026-12-03-trend-donchian-prereg.md`).
+- **What it is:** `agents/trend_forward.py`, run from user cron at 00:10 UTC daily. It
+  records Nakhoda's Donchian 20/10 state (hold or cash) of the 9 scanner coins into
+  `data/trend_forward.db`. There are no orders, no book and no AI.
+- **Window:** 26 weeks from `meta.first_day`, scored then on scoring day (scorer to be
+  added).
+- **Crontab line:**
+  `10 0 * * * cd ~/playground/CrySignal-BTC && ./venv/bin/python -m agents.trend_forward >> data/trend_forward.log 2>&1`
+- **Backups:** the database is in `backup_db.sh`.
+- **Why it exists:** H-TF1, on 4 coins Nakhoda never used, met 2 of its 3 criteria (edge
+  +4.6%/yr, +8.0%/yr over random) and failed breadth (2 of 4).
+
 **2026-11-28: multi-arm scanner H-MA** (prereg `2026-11-28-multiarm-scanner-prereg.md`).
 - **Arms:** four AI arms (Claude Opus 5.5 low and high, Gemini 3.8 Flash low and high) plus
   random. They supersede H-SC, H-SC3 and H-SC4.

@@ -4,6 +4,224 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-12-03 — H-TF2: `agents/trend_forward.py`, the forward Donchian record
+
+**What it does:**
+- **Schedule:** daily from cron at 00:10 UTC.
+- **Input:** each of the 9 scanner coins' daily bars, with the forming bar dropped.
+- **Output:** Nakhoda's `donchian_state` for the last closed day, with close, channel and
+  previous state, into `data/trend_forward.db` (`trend_days`, one row per day and coin).
+  `meta.first_day` starts the 26-week window.
+
+**Safety properties:**
+- A failed fetch is skipped, never recorded as cash.
+- A rerun writes nothing new.
+- There is no order path, no book and no AI.
+
+**Supporting changes:**
+- `deploy/backup_db.sh` backs up `trend_forward.db`.
+- `PAPER_RUN.md` and `CLAUDE.md` carry the crontab line.
+
+**Dry run on live data (2026-12-03):** 9 of 9 coins read, and all are in cash for the
+2026-12-01 bar.
+
+**Tests:** a new test covering closed bars only, once per day, a skipped failure, and no
+order path.
+
+## 2026-12-03 — H-TF1 scored: FAIL on breadth (2 of 3 criteria met)
+
+`docs/superpowers/specs/2026-12-03-trend-donchian-results.md`. Donchian 20/10 on XRP, ADA,
+LINK and AVAX (unseen by Nakhoda), 2020-10 to 2026-11:
+- **Pooled matched-risk edge:** +4.6%/yr (needs ≥ +3; met).
+- **Edge over matched random entry:** +8.0%/yr (needs > 0; met).
+- **Breadth:** 2 of 4 (needs 3; **not met**). XRP and LINK lost to holding through their
+  rallies.
+- **Not cost-fragile:** +4.2%/yr at 0.20%.
+- **After Nakhoda's data ended** (Sep–Nov 2026), the rule lost less than hold on all 5
+  overlapping coins.
+
+**Licensed:** no change. H-TF2, the forward record, still runs.
+
+## 2026-12-03 — H-TF1 instrument: `scripts/trend_eval.py`
+
+**What it vendors:** Nakhoda's Donchian 20/10 and its out-of-domain criteria, unchanged:
+- `donchian_state`, `donchian`, `run_allocation`, `portfolio_curve`, `max_drawdown`,
+  `annualised_edge`;
+- `_pool`, `matched`, `breadth`, `random_weights`, `_random_baseline`.
+
+**Checked against Nakhoda's own code** (its venv, on XRP's real bars): signal, alloc,
+switches, constants, random masks, edge, pooling and drawdown are all identical.
+
+**Smoke run (counts only):**
+- XRP: 3,133 bars, 76 switches.
+- ADA: 3,150 bars, 82 switches.
+- LINK: 2,876 bars, 90 switches.
+- AVAX: 2,261 bars, 54 switches.
+- Time in market: 0.34–0.42.
+
+**Tests:** a new test covering entry and exit from earlier bars only, the one-bar delay,
+the cost per switch, random masks matching switches and time in market, matched()
+converging to a 35% drawdown, and the verdict logic.
+
+## 2026-12-03 — Prereg: H-TF, Nakhoda's Donchian 20/10 on crypto it never saw
+
+`docs/superpowers/specs/2026-12-03-trend-donchian-prereg.md`. It is the one rule in either
+project that passed out of sample in crypto.
+- **H-TF1 (historical, now):** XRP, ADA, LINK and AVAX, which are not in Nakhoda's
+  universe, over their full Binance history to 2026-11-30.
+  - **Criteria: Nakhoda's three,** with its own procedures vendored: pooled matched-risk
+    edge ≥ +3%/yr, breadth ≥ 3 of 4, and an edge over 200 matched random masks > 0.
+- **H-TF2 (forward):** all 9 scanner coins, a daily job into `data/trend_forward.db`, over
+  26 weeks.
+- **Vol-scaled sizing** is described only; it is not part of the rule that passed.
+
+## 2026-12-03 — H-XS2 scored: FAIL (2026 momentum −1.29 pp/week)
+
+`docs/superpowers/specs/2026-12-03-xs-replication-results.md`.
+- **Result:** the unchanged 3-week momentum rule over 47 Mondays of 2026 made −1.29 pp/week
+  net (CI [−2.14, −0.01]).
+- **Every weekday and lookback variant is negative,** and both legs lose.
+- **Reading:** momentum among these large coins is regime-dependent. The historical case is
+  closed. H-XSL (the forward arm) is still licensed, but it is not built; that is the owner's
+  call.
+
+## 2026-12-03 — H-XS2 instrument: `xs_momentum_eval.py --replication`
+
+**What it adds:** H-XS-M's `run`, `boot` and `daily_closes`, unchanged, on its own bar cache
+(2025-11-01 to 2026-12-01). It scores the Monday rebalances from 2026-01-05 to 2026-11-23,
+as a single test at α 0.05.
+
+**Smoke run (counts only):** 47 rebalances, no missing closes.
+
+**Tests:** the H-XS test now also covers the window bounds, a PASS on persistent ranks and a
+FAIL on ranks that flip every week.
+
+## 2026-12-03 — Prereg: H-XS2 (2026 replication) and H-XSL (forward live arm) of 3-week momentum
+
+`docs/superpowers/specs/2026-12-03-xs-replication-prereg.md`. H-XS-M is replicated
+unchanged on data H-XS never ranked.
+- **H-XS2:** Monday rebalances from 2026-01-05 to holds ending 2026-11-30, about 47 weeks.
+  A single test at α 0.05. The power statement: it passes about a quarter of the time even
+  if the effect is real.
+- **H-XSL:** a forward job each Monday, recording to `data/xs_forward.db`, over 26 weeks.
+  No book and no AI.
+
+## 2026-12-03 — H-XS scored: momentum INCONCLUSIVE (p 0.042 vs 0.025), reversal FAIL
+
+`docs/superpowers/specs/2026-12-03-cross-sectional-results.md`.
+- **H-XS-M** (3-week momentum, weekly, long top 2 and short bottom 2): net +1.33 pp/week in
+  2022–23 and +1.17 pp/week in 2024–25.
+  - Confirmation p is 0.042, and Holm needs 0.025, so **INCONCLUSIVE**.
+  - **Robust across** all 7 rebalance weekdays, 1 to 3 legs, and 1 to 3 week lookbacks.
+  - **Weak points:** the 4-week lookback flips sign in confirmation; the worst 4-week
+    stretch is −28 to −35 pp; the coin list carries survivorship.
+- **H-XS-R** (1-day reversal): **FAIL** in both windows (−0.47 / −0.54 pp/day). Over one day
+  the coins continue rather than revert.
+
+**Licensed:** no live use. Replication on unseen data (2026, or a forward arm) needs its
+own prereg.
+
+## 2026-12-03 — H-XS instrument: `scripts/xs_momentum_eval.py`
+
+**What it computes:**
+- **Prices:** daily closes (the 23:00 UTC bar's close) from the H-EXR cache.
+- **Ranking:** momentum is long the strongest; reversal is long the weakest.
+- **Costs:** 0.10 pp per leg opened or replaced; a kept leg costs nothing.
+- **Inference:** moving-block bootstrap, with Holm, verdicts as the prereg sets them.
+- **Random baseline:** 200 draws.
+- **Reported:** other lookbacks, 1 or 3 legs, rebalancing on other weekdays, the worst 4-week
+  stretch, and 2026.
+
+**Smoke run (counts only):** no missing closes. Momentum has 104 rebalances in discovery
+and 105 in confirmation; reversal has 730 and 731.
+
+**Tests:** a new test covering the daily-close timing, rank direction, turnover cost,
+skipped rebalances, a random baseline near 0, and the verdicts with Holm.
+
+## 2026-12-03 — Prereg: H-XS, cross-sectional momentum and reversal on the 9 scanner coins
+
+`docs/superpowers/specs/2026-12-03-cross-sectional-prereg.md`, written before any
+cross-sectional figure on these coins. It tests a new family of direction signals,
+market-neutral, with each direction fixed from the literature:
+- **H-XS-M:** 3-week momentum, weekly. Long the top 2, short the bottom 2.
+- **H-XS-R:** 1-day reversal, daily. Long the bottom 2, short the top 2.
+
+**How it is judged:**
+- Costs are charged on turnover.
+- **Discovery:** 2022–2023. **Confirmation:** 2024–2025.
+- Inference is a block bootstrap, with Holm over the two hypotheses.
+- **PASS licenses** a live-test prereg, for example as a rule-based scanner arm.
+
+## 2026-12-03 — H-EXR scored: FAIL
+
+`docs/superpowers/specs/2026-12-03-regime-exits-results.md`.
+- **Discovery (2024–2025):** only RANGE selected a rule, E5 trailing (13/18 cells,
+  +0.23 pp). TREND, VOL_HIGH and VOL_LOW qualified none.
+- **Confirmation (2022–2023):** RANGE → E5 had a pooled mean of +0.05 pp, a lower bound of
+  −0.40 and 9 of 18 cells positive, so **FAIL**.
+- **Readings:**
+  - Trailing loses in trends (TREND E5 −0.31).
+  - Reversion rules lose in ranges (M1/M2 −0.26).
+  - The 2024–25 RANGE gain was mostly SHORTs, that period's direction.
+
+**Licensed:** no change. TP/SL stay volatility-scaled (E2).
+
+## 2026-12-03 — H-EXR instrument: `scripts/regime_exits_eval.py`
+
+**What it reuses:** H-EX's entries, unit, simulation and costs (`exit_rules_eval`).
+
+**What it adds:**
+- **Regime labels:**
+  - **Trend:** Wilder ADX(14) on complete 4h bars, read at the last 4h close known at the
+    entry.
+  - **Volatility:** ATR(14) of the 1h bars over the median of the previous 720 hours.
+- **Rules:** the M1 and M2 reversion rules.
+- **Periods:** discovery 2024–2025, confirmation 2022–2023.
+- **Selection and verdicts:** per regime, per the prereg, with Bonferroni across the
+  confirmed pairs.
+
+**Data handling:** bars from 2021-10 are cached under `data/local_tests/hexr/`, with a new
+connection per request. `--count-only` is the smoke run (label counts, no P&L).
+
+**Tests:** a new test covering that ADX separates a trend from noise, that no label reads a
+later bar, the 30-day volatility warm-up, the mirror pair netting twice the cost, and every
+discovery and confirmation branch.
+
+## 2026-12-03 — Prereg: H-EXR, exit rules chosen by market regime
+
+`docs/superpowers/specs/2026-12-03-regime-exits-prereg.md`, written before any regime-split
+figure.
+
+**The question:** within one regime, does an exit rule make random entries (both
+directions, H-EX's mechanics) profitable?
+- **Regimes:** 4h ADX(14) gives TREND (≥ 25) and RANGE (< 20). ATR against its 30-day median
+  gives VOL_HIGH (> 1.25) and VOL_LOW (< 0.80).
+- **Rules:** H-EX's six, plus two reversion rules: M1 (stop 1.5 A, target 0.75 A) and M2
+  (2 A / 1 A).
+
+**How it is judged:**
+- **Discovery:** 2024–2025. A rule qualifies with ⅔ of eligible cells positive.
+- **Confirmation:** 2022–2023, data no exit test has seen. It needs a pooled mean > 0, a
+  Bonferroni block-bootstrap lower bound > 0, and ⅔ of cells positive.
+- **2026 is excluded,** because H-EX printed it.
+
+**PASS licenses** a regime-switching exit prereg. No profit claim.
+
+## 2026-12-03 — Prereg: H-XP, exit rules on the AI's picks
+
+`docs/superpowers/specs/2026-12-03-exit-on-picks-prereg.md`, written before the H-MA
+window's first pick.
+
+**The question:** does any of H-EX's exit rules (E0–E5) improve the AI's picks over the 24h
+hold, beyond what it does to the random arm's picks? This is a difference-in-differences
+per day, which removes the market-direction "gains" H-EX found.
+- **Halves:** the candidate rule is chosen in the first half and confirmed in the second,
+  with Holm over the two AI arms.
+- **When:** scored right after H-MA.
+- **PASS licenses:** that rule for the arm's book and an exit-overlay candidate. No profit
+  claim on its own.
+- **Instrument:** `scripts/exit_picks_eval.py`, still to be built before the scoring date.
+
 ## 2026-12-03 — Scanner books: rule E2 levels; H-MA window restarts 2026-12-04 (addendum f)
 
 **Why: the owner, after seeing every scanner position close at the 24h cap.** Since
