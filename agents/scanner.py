@@ -616,14 +616,20 @@ def connect(path=DB_PATH):
 # 3 x ATR, closed at the close of the bar 24h after entry; a bar touching both levels counts
 # as the stop. Amended 2026-11-19 (owner): the ATR is ATR(1h) scaled to the 24h hold
 # (x sqrt 24), since a 1.5 x ATR(1h) stop sat inside one day's noise and closed most
-# positions within hours of a pick made for 24h. Positions opened before keep their levels. A 1,000 USD demo account: each position is 10% of realised equity (it
+# positions within hours of a pick made for 24h. Positions opened before keep their levels.
+# Amended 2026-12-03 (owner, H-MA addendum f): stop 1 x and target 1 x that 24h ATR, rule E2 of
+# H-EX (2026-11-28-exit-rules-results.md). At 1.5 x / 3 x the target was reached in 0.9% of
+# 39k historical trades and in 0 of 54 live positions, so the books were a plain 24h hold. E2
+# reaches its target in 16% and its stop in 16%, and on random entries it costs exactly what
+# every other rule costs (no exit rule there made money). The model sees these levels, so
+# the H-MA window restarts with them. A 1,000 USD demo account: each position is 10% of realised equity (it
 # compounds), opened only if the cash not already in positions covers it. The model never
 # sees these books, so H-SC's picks are unaffected by them.
 # Two independent books on the same picks: futures takes LONG and SHORT; spot (owner, same
 # day) takes LONG only, since spot cannot short, at spot costs. Each has its own 1,000 USD,
 # its own one-position-per-coin slots and its own exits.
 
-BOOK_STOP_ATR, BOOK_TARGET_ATR, BOOK_HOLD_H = 1.5, 3.0, 24
+BOOK_STOP_ATR, BOOK_TARGET_ATR, BOOK_HOLD_H = 1.0, 1.0, 24
 BOOK_ATR_SCALE = BOOK_HOLD_H ** 0.5    # ATR(1h) -> the hold horizon (random-walk scaling)
 BOOK_START_USD = 1000.0              # owner, 2026-11-16, per book
 BOOK_FRACTION = 0.10                 # of realised equity per position; 9 coins fit in 90%
@@ -640,8 +646,9 @@ BOOK_COST_PP = BOOKS["futures"]["cost_pp"]
 # Moved 2026-11-28 (owner, cost): the model went from Opus 5.5 to Sonnet 5.5, and a new model
 # is a new test, so every window and book restarts at the first UTC day of Sonnet cycles.
 # Moved 2026-11-29 (H-MA addendum b) to the then-planned ARMS_FROM. Prompt v4 (addendum d)
-# reset ARMS_FROM; the v4 trial passed 2026-11-30 (addendum e) and both are this bar again.
-WINDOW_FROM = "2026-12-01T00:00:00+00:00"
+# reset ARMS_FROM; the v4 trial passed 2026-11-30 (addendum e) and both were 2026-12-01.
+# Moved 2026-12-03 (addendum f) with ARMS_FROM: the book levels (and so the model's input) changed.
+WINDOW_FROM = "2026-12-04T00:00:00+00:00"
 
 # Multi-arm window (prereg 2026-11-28-multiarm-scanner). None = phase 0, the trial: every arm,
 # the random one included, writes to "<database>_trial.db", never scored and never in a
@@ -649,7 +656,8 @@ WINDOW_FROM = "2026-12-01T00:00:00+00:00"
 # WINDOW_FROM moves to the same bar then. Set 2026-11-29 (addendum b) after the v3 trial
 # passed, then reset to None the same day (addendum d): prompt v4 is a new prompt, so its
 # own 24-cycle trial came first. Set again 2026-11-30 (addendum e) after the v4 trial passed.
-ARMS_FROM = "2026-12-01T00:00:00+00:00"
+# Moved 2026-12-03 (addendum f): new book levels; bars before it go to the trial twins again.
+ARMS_FROM = "2026-12-04T00:00:00+00:00"
 
 
 def active_db_names(now_iso):

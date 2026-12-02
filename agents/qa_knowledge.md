@@ -182,6 +182,16 @@ Jika FAKTA dan teks ini berbeda, FAKTA yang benar.
   pemilik. Semua saldo buku demo mulai $1.000 dari situ; posisi sebelumnya "carried".
   Penilaian H-MA: begitu kedua AI punya 90 hari berisi pilihan dan 300 pilihan, atau paling
   lambat 30 Mei 2027.
+- 2026-12-03 aturan buku scanner diubah (addendum f, keputusan pemilik).
+  - **Masalahnya:** dengan stop 1,5× dan target 3× ATR harian, tidak ada satu pun dari 54
+    posisi yang kena target atau stop. Semuanya ditutup di batas 24 jam.
+  - **Aturan baru:** stop 1× dan target 1× ATR harian (ATR 1 jam × √24). Ini aturan E2 dari
+    uji H-EX. Di data historis 9 koin ini, targetnya tercapai di sekitar 16% posisi. Tujuannya
+    realisme, bukan klaim profit.
+  - **Jendela diulang:** AI melihat level stop dan target di tabelnya, jadi jendela penilaian
+    dimulai ulang 4 Desember 2026 00:00 UTC (07:00 WIB). Siklus 1–3 Desember tidak dinilai.
+  - **Batas baru:** paling lambat 2 Juni 2027, dengan checkpoint 1 bulan sekitar 3 Januari
+    2027.
 - 2026-11-28 prompt v3: scanner AI sekarang juga melihat aturan trade-nya sendiri (stop,
   target, 24 jam, biaya), posisi yang sedang terbuka di bukunya, tren 4 jam dan harian,
   perubahan funding/OI/L/S/taker, baris pasar (Fear & Greed, dominasi BTC, DXY, S&P, VIX,

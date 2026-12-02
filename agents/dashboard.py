@@ -1220,7 +1220,7 @@ def _picks_tab(f):
         ["koin", "harga", "1 jam %", "24 jam %", "7 hari %", "vs rata-rata %", "funding %", "OI 24 jam %", "long/short"],
         rows, num=(1, 2, 3, 4, 5, 6, 7, 8)))
     det.append('<p class="note">Aturan semua akun pilih koin: tiap posisi 10% saldo, satu posisi per koin, stop '
-               '1,5×ATR, target 3×ATR, ditutup paling lama 24 jam. Biaya futures 0,20%, spot 0,30%. Akun spot '
+               '1×ATR harian, target 1×ATR harian (ATR 1 jam × √24), ditutup paling lama 24 jam. Biaya futures 0,20%, spot 0,30%. Akun spot '
                'hanya mengambil LONG.</p>')
     det.append(_cost_note(s, f))
     P.append('<details class="tech"><summary>Detail teknis</summary>' + "".join(det) + "</details>")
