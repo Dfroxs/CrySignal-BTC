@@ -463,6 +463,50 @@ def cost_facts(db, root, now):
     return c
 
 
+MONITOR_STALE_H = 26          # both monitors run daily; a day and two hours late is stuck
+
+
+def monitor_facts(root, now):
+    """The two daily records (read-only): H-CM2's carry-season flag and H-TF2's Donchian
+    states. A database that does not exist yet reads as None, not as an error."""
+    data = Path(root) / "data"
+    out = {"carry": None, "trend": None}
+    cpath = data / "carry_monitor.db"
+    if cpath.exists():
+        con = _ro(cpath)
+        try:
+            rows = con.execute("SELECT run_at, signal, state, n_coins FROM signal_log ORDER BY run_at DESC LIMIT 7").fetchall()
+            first = con.execute("SELECT value FROM meta WHERE key='first_day'").fetchone()
+            paper = con.execute("SELECT COUNT(DISTINCT day), COALESCE(SUM(funding_since_last), 0) FROM paper_days").fetchone()
+        finally:
+            con.close()
+        if rows:
+            last = _dt(rows[0][0])
+            out["carry"] = {"runs": [{"at": r[0], "signal": r[1], "on": bool(r[2]), "coins": r[3]} for r in rows],
+                            "on": bool(rows[0][2]), "signal": rows[0][1], "first_day": first[0] if first else None,
+                            "age_h": (now - last).total_seconds() / 3600 if last else None,
+                            "paper_days": paper[0], "paper_funding": paper[1]}
+    tpath = data / "trend_forward.db"
+    if tpath.exists():
+        con = _ro(tpath)
+        try:
+            day = con.execute("SELECT MAX(day) FROM trend_days").fetchone()[0]
+            rows = con.execute("SELECT coin, close, upper, lower, state, prev_state FROM trend_days WHERE day = ? "
+                               "ORDER BY coin", (day,)).fetchall() if day else []
+            first = con.execute("SELECT value FROM meta WHERE key='first_day'").fetchone()
+            rec = con.execute("SELECT MAX(recorded_at) FROM trend_days").fetchone()[0]
+            n_days = con.execute("SELECT COUNT(DISTINCT day) FROM trend_days").fetchone()[0]
+        finally:
+            con.close()
+        if day:
+            last = _dt(rec)
+            out["trend"] = {"day": day, "coins": [{"coin": r[0], "close": r[1], "upper": r[2], "lower": r[3],
+                                                    "hold": r[4] == 1.0, "prev_hold": r[5] == 1.0} for r in rows],
+                            "first_day": first[0] if first else None, "days": n_days,
+                            "age_h": (now - last).total_seconds() / 3600 if last else None}
+    return out
+
+
 def collect(root, db, scanner_db, now=None, run=None):
     """One dict for the page. A part that fails is reported in `errors`, never raised."""
     now = now or datetime.now(UTC)
@@ -492,6 +536,7 @@ def collect(root, db, scanner_db, now=None, run=None):
     part("tests", lambda: test_progress(scanner_db, now))
     part("runs", lambda: run_history(db, root))
     part("cost", lambda: cost_facts(db, root, now))
+    part("monitors", lambda: monitor_facts(root, now))
     return out
 
 
@@ -505,7 +550,7 @@ BACKUP_LABEL = {"db": "bot BTC", "scanner": "Claude low", "scanner_hybrid": "Cla
                 "scanner_gemini_high": "Gemini high", "scanner_trial": "Claude low (uji)",
                 "scanner_claude_high_trial": "Claude high (uji)", "scanner_gemini_trial": "Gemini low (uji)",
                 "scanner_gemini_high_trial": "Gemini high (uji)", "scanner_random_trial": "acak (uji)",
-                "scanner_random": "acak"}
+                "scanner_random": "acak", "trend_forward": "rekaman tren", "carry_monitor": "monitor carry"}
 
 
 _WATCHED = ("offsite_age_h", "news_age_h", "report_age_h", "scoring_age_h", "macro_age_h")
@@ -545,6 +590,10 @@ def issues(f):
     if disk is not None and disk > MAX_DISK_PCT:
         out.append(f"disk {disk:.0f}% terpakai")
     out += _side_conditions(h).values()
+    for key, name in (("carry", "monitor carry"), ("trend", "rekaman tren")):
+        m = (f.get("monitors") or {}).get(key)
+        if m and m.get("age_h") is not None and m["age_h"] > MONITOR_STALE_H:
+            out.append(f"{name} terakhir jalan {m['age_h']:.0f} jam lalu")
     for err in f.get("errors") or []:
         out.append(f"panel {err.split(':')[0]} gagal dibaca")
     return out
@@ -1800,7 +1849,16 @@ def _activity(f, limit=12):
 
 
 TABS = (("ringkasan", "Ringkasan"), ("btc", "Bot BTC · aturan indikator"),
-        ("koin", "Scanner AI · pilih koin"), ("sistem", "Sistem"))
+        ("koin", "Scanner AI · pilih koin"), ("monitor", "Monitor · carry & tren"), ("sistem", "Sistem"))
+
+HOW_CARRY = ("Posisi carry: beli koin di spot dan short dengan nilai sama di futures. Harga naik atau turun hampir tidak berpengaruh; untungnya dari funding yang dibayar trader long setiap 8 jam.",
+             "Monitor menghitung rata-rata funding 7 hari dari 9 koin setiap hari 07:20 WIB. Musim carry ON kalau rata-rata itu mencapai 0,03% per 8 jam (3 kali normal), OFF kalau turun di bawah 0,01%.",
+             "Telegram hanya dikirim saat musim berganti ON atau OFF. Saat ON, buku carry paper mencatat hasilnya. Tidak ada order sungguhan.",
+             "Uji historis H-CM1 di 10 koin lain LULUS: saat musim ON carry menghasilkan sekitar +26% per tahun dari modal, di luar musim sekitar 0. Musim terakhir berakhir Desember 2024.",
+             "Keputusan memakai uang sungguhan tetap di tangan pemilik.")
+HOW_TREND = ("Aturan Donchian 20/10 dari proyek Nakhoda: pegang koin kalau harga tutup harian menembus tertinggi 20 hari, keluar ke cash kalau menembus terendah 10 hari.",
+             "Setiap hari 07:10 WIB statusnya (pegang atau cash) dicatat untuk 9 koin, selama 26 minggu. Tanpa order, tanpa AI.",
+             "Uji historis H-TF1 di 4 koin baru: 2 dari 3 kriteria lolos (edge +4,6%/tahun, timing lebih baik dari acak), gagal di breadth (2 dari 4 koin).")
 
 from config import RISK_CONFIG as _RISK   # the caps the cards count down from, never copied
 
@@ -1850,6 +1908,39 @@ def _position_lines(f):
     return head + '<ul class="plines">' + "".join(lines) + "</ul></div>"
 
 
+def _monitor_tab(f, now):
+    m = f.get("monitors") or {}
+    P = [_how("Monitor carry", HOW_CARRY, "scanner")]
+    c = m.get("carry")
+    if not c:
+        P.append('<section><h2>Musim carry</h2><p class="empty">Belum ada catatan; monitor jalan tiap hari 07:20 WIB.</p></section>')
+    else:
+        state = '<b class="pos">ON</b>' if c["on"] else "<b>OFF</b>"
+        pct = lambda v: "–" if v is None else f"{v * 100:.4f}%"
+        P.append('<section><h2>Musim carry</h2><dl class="kv">'
+                 f'<div><dt>Status</dt><dd>{state}</dd></div>'
+                 f'<div><dt>Funding rata-rata 7 hari</dt><dd>{pct(c["signal"])}<small>per 8 jam · ON di 0,0300%, OFF di bawah 0,0100%</small></dd></div>'
+                 f'<div><dt>Catatan sejak</dt><dd>{e(c["first_day"] or "–")}<small>52 minggu</small></dd></div>'
+                 f'<div><dt>Hari tercatat di buku paper</dt><dd>{c["paper_days"]}</dd></div></dl>'
+                 + _table(["jalan (UTC)", "funding 7 hari", "status", "koin"],
+                          [[e(r["at"][:16].replace("T", " ")), pct(r["signal"]), "ON" if r["on"] else "OFF", str(r["coins"])]
+                           for r in c["runs"]], num=(1, 3)) + "</section>")
+    P.append(_how("Rekaman tren", HOW_TREND, "btc"))
+    t = m.get("trend")
+    if not t:
+        P.append('<section><h2>Status tren harian</h2><p class="empty">Belum ada catatan; rekaman jalan tiap hari 07:10 WIB.</p></section>')
+    else:
+        held = sum(r["hold"] for r in t["coins"])
+        rows = [[e(r["coin"]), _px(r["close"]), _px(r["upper"]), _px(r["lower"]),
+                 ('<b class="pos">pegang</b>' if r["hold"] else "cash") + (" <small>(baru)</small>" if r["hold"] != r["prev_hold"] else "")]
+                for r in t["coins"]]
+        P.append(f'<section><h2>Status tren harian · candle {e(t["day"])}</h2>'
+                 f'<p class="lede">{held} dari {len(t["coins"])} koin dipegang. Hari ke-{t["days"]} dari sekitar 182 '
+                 f'(mulai {e(t["first_day"] or "–")}).</p>'
+                 + _table(["koin", "harga tutup", "tembus naik di", "keluar di", "status"], rows, num=(1, 2, 3)) + "</section>")
+    return "".join(P)
+
+
 def render(f):
     now = f["now"]
     probs = issues(f)
@@ -1879,7 +1970,8 @@ def render(f):
               + '<section class="wide-pane"><div class="pane">' + _stats(f) + "</div></section>"
               + '<section class="wide-pane">' + _activity(f) + "</section>",
               "koin": _how("Scanner AI", HOW_SCANNER, "scanner") + _scanner_positions(f) + _picks_tab(f),
-              "btc": _how("Bot BTC", HOW_BTC, "btc") + _btc_tab(f, now) + _runs(f), "sistem": _system_tab(f, now)}
+              "btc": _how("Bot BTC", HOW_BTC, "btc") + _btc_tab(f, now) + _runs(f),
+              "monitor": _monitor_tab(f, now), "sistem": _system_tab(f, now)}
     for k, _ in TABS:
         P.append(f'<div class="tabpanel" role="tabpanel" id="tab-{k}" aria-labelledby="t-{k}">{panels[k]}</div>')
     P.append('<details class="glossary"><summary>Arti istilah</summary><dl>'

@@ -8022,6 +8022,42 @@ def test_carry_monitor_alerts_only_on_a_season_change_and_records_paper_days():
     assert "carry_monitor" in open(os.path.join(os.path.dirname(cmo.__file__), "..", "deploy", "backup_db.sh")).read()
 
 
+def test_dashboard_monitor_tab_shows_carry_season_and_trend_states():
+    """The dashboard's Monitor tab reads the carry monitor and the trend record read-only,
+    shows the season state, the 7-day funding and each coin's hold/cash, says so plainly
+    when nothing is recorded yet, and raises an issue when a monitor is more than 26 h late."""
+    import os
+    import tempfile
+    from datetime import UTC, datetime, timedelta
+    import agents.carry_monitor as cmo
+    import agents.dashboard as dsh
+    import agents.trend_forward as tf
+    root = tempfile.mkdtemp(); os.makedirs(os.path.join(root, "data"))
+    now = datetime(2026, 12, 6, 1, 0, tzinfo=UTC)
+    empty = dsh.monitor_facts(root, now)
+    assert empty == {"carry": None, "trend": None}
+    f = {"now": now, "monitors": empty, "errors": []}
+    html = dsh._monitor_tab(f, now)
+    assert "Belum ada catatan" in html and "Musim carry" in html
+    con = cmo.connect(os.path.join(root, "data", "carry_monitor.db"))
+    con.execute("INSERT INTO signal_log VALUES ('2026-12-06T00:20:00+00:00', 0.00035, 1, 0, 9, '{}')")
+    con.execute("INSERT INTO meta VALUES ('first_day', '2026-12-04')"); con.commit(); con.close()
+    t = tf.connect(os.path.join(root, "data", "trend_forward.db"))
+    t.execute("INSERT INTO trend_days VALUES ('2026-12-05','BTC',60000,61000,59000,62000,55000,1.0,0.0,'2026-12-06T00:10:00+00:00')")
+    t.execute("INSERT INTO trend_days VALUES ('2026-12-05','ETH',1600,1650,1590,2000,1500,0.0,0.0,'2026-12-06T00:10:00+00:00')")
+    t.execute("INSERT INTO meta VALUES ('first_day','2026-12-03')"); t.commit(); t.close()
+    m = dsh.monitor_facts(root, now)
+    assert m["carry"]["on"] and abs(m["carry"]["signal"] - 0.00035) < 1e-12 and m["carry"]["age_h"] < 1
+    assert [c["hold"] for c in m["trend"]["coins"]] == [True, False] and m["trend"]["day"] == "2026-12-05"
+    html = dsh._monitor_tab({"now": now, "monitors": m, "errors": []}, now)
+    assert "ON" in html and "0.0350%" in html.replace(",", ".") and "1 dari 2 koin dipegang" in html and "(baru)" in html
+    assert ("monitor", "Monitor · carry & tren") in dsh.TABS
+    late = dsh.monitor_facts(root, now + timedelta(hours=30))
+    probs = dsh.issues({"monitors": late, "errors": []})
+    assert any("monitor carry" in p for p in probs) and any("rekaman tren" in p for p in probs)
+    assert dsh.issues({"monitors": m, "errors": []}) == []
+
+
 def _v4_reply(top, coins=None):
     """A prompt-v4 reply: the `top` picks ranked first (in order), every other coin after."""
     import json
@@ -9262,6 +9298,7 @@ if __name__ == "__main__":
     run("H-FC funding carry: P&L, C1, liquidation", test_funding_carry_collects_funding_pays_costs_and_liquidates_per_prereg)
     run("H-CM carry monitor: flag, hysteresis, verdict", test_carry_monitor_flags_seasons_with_hysteresis_and_scores_per_prereg)
     run("H-CM2 live monitor: alert on change, paper", test_carry_monitor_alerts_only_on_a_season_change_and_records_paper_days)
+    run("dashboard monitor tab: carry + trend", test_dashboard_monitor_tab_shows_carry_season_and_trend_states)
 
     print(f"\n{'══' * 20}")
     total = PASS + FAIL
