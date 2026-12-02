@@ -4,6 +4,24 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-12-03 — Dashboard: a "Monitor · carry & tren" tab
+
+**What the tab shows:**
+- **Carry season (H-CM2):** state ON/OFF, the 7-day funding mean against the 0.03% / 0.01%
+  thresholds, the last 7 runs, and the paper days.
+- **Trend record (H-TF2):** each coin's hold/cash with its close and channel, coins newly
+  switched, and the day count.
+- **Plain-language "Cara kerja" boxes,** including the H-CM1 PASS and the H-TF1 result.
+
+**Behaviour:**
+- Both databases are read-only. A database that does not exist yet reads "belum ada
+  catatan".
+- A monitor more than 26h late is raised as an issue in the health badge.
+- The backup labels name both databases.
+
+**Tests:** a new test covering the empty state, the ON state, hold/cash and newly switched
+coins, and the 26h late issue.
+
 ## 2026-12-03 — H-CM1 scored: PASS, the first out-of-sample pass in this project
 
 `docs/superpowers/specs/2026-12-03-carry-monitor-results.md`.
