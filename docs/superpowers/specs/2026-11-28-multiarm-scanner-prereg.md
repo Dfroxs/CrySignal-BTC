@@ -320,3 +320,45 @@ workstation paused while the machine slept. The criteria are unchanged.
 | claude_low | 25 | 0 | 6.7 / 9.4 s | $0.565 |
 | gemini_low | 25 | 0 | 5.9 / 6.8 s | $0.091 |
 | random | 25 | 0 | — | $0 |
+
+## Addendum 2026-12-03f: new book levels (H-EX rule E2), and the window restarts 2026-12-04 00:00 UTC (owner)
+
+**What the owner saw:** every scanner position closed at the 24h cap. In 54 live positions
+across the three books since 2026-12-01, none reached its target or its stop. The owner
+asked for reachable levels, chose to restart the window, and asked for the levels to be
+decided from research data.
+- **The read:** outcome counts and level distances only. No pick's return or P&L was
+  looked at.
+
+**The levels: rule E2 of H-EX** (`2026-11-28-exit-rules-results.md`): stop 1 × and target 1 ×
+the 24h ATR (ATR(1h) × √24), with the 24h cap and stop-first unchanged.
+- **Reachable:** on 39,366 historical random-entry trades in these 9 coins, E2 ended at its
+  target in 16.1%, at its stop in 16.2% and at 24h in 67.7%. The old levels (1.5 × / 3 ×,
+  E0) reached the target in 0.9%.
+- **No cost in expectation:** no exit rule in H-EX made money from random entries, in line
+  with Kaminski & Lo (2014): under no momentum a stop cannot add expected return. E2's
+  pooled net (−0.200 pp) equals the round-trip cost, the same as every symmetric rule. So
+  the change buys realism, not profit, and claims none.
+- **Why E2 over a new 1:2 rule:** E2 is the only reachable rule with measured outcome shares
+  on these coins. An untested ratio would be a choice without data.
+- **Reported in H-EX, never a criterion:** E2 lost least on the logged picks of 2026-11-16 to
+  28. That is 13 overlapping days, so it is noise and does not motivate this choice.
+
+**Why the window restarts:** the H-MA statistics use the 24h close-to-close return, not the
+book exits, so the levels do not enter any test. **But the model is shown its levels.**
+`stop_pct` and `target_pct` are columns of its table, and the prompt asks it to rank by
+expected profit under them. New levels are a new input, so mixing the two inside one
+window would mix two tests. The window restarts:
+- **`ARMS_FROM` and `WINDOW_FROM` are 2026-12-04 00:00 UTC.** Bars before it go to the
+  trial twins again and are never scored. That includes the 2026-12-01 to 12-03 cycles
+  already in the scored databases.
+- **The bounds move with it:**
+  - the 180-day bound is 2027-06-02;
+  - the 1-month checkpoint is about 2027-01-03;
+  - H-SCD counts from the same date.
+- **Positions:** positions opened before the change keep their old levels. Positions opened
+  before 2026-12-04 are carried.
+- **No new trial.** The prompt text, models and arms are unchanged; only two numbers per
+  row differ. The days until 2026-12-04 run the new levels in the trial twins.
+
+Unchanged: every statistic, family, α, eligibility rule and arm.

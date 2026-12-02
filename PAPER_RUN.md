@@ -94,6 +94,13 @@ in its 24h lack the three new variants.
   00:00 UTC** (owner's choice). Every arm writes to its scored database from that bar on.
   Scoring: once both AI arms have 90 days with picks and 300 picks, or on 2027-05-30.
   After the pull, restart `spotsignal-dash` (it reads `ARMS_FROM` at import).
+- **2026-12-03: new book levels, and the window restarts 2026-12-04 00:00 UTC** (addendum f).
+  - **Levels:** stop 1 × and target 1 × ATR(1h) × √24 (H-EX rule E2), replacing 1.5 × / 3 ×.
+    The old target was reached in 0 of 54 live positions.
+  - **Why the restart:** the model sees `stop_pct` and `target_pct`, so the input changed.
+  - **New dates:** the bound is 2027-06-02 and the checkpoint about 2027-01-03.
+  - **Cycles before the new date** go to the trial twins.
+  - **Deploy:** pull, then restart `spotsignal-dash`.
 - **VPS:** the `SCANNER_MODEL` line in `.env` is now ignored, and the owner can delete it.
 
 **2026-11-28: scanner prompt v3** (H-SC addendum 2026-11-28b).

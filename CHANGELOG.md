@@ -4,6 +4,35 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-12-03 — Scanner books: rule E2 levels; H-MA window restarts 2026-12-04 (addendum f)
+
+**Why: the owner, after seeing every scanner position close at the 24h cap.** Since
+2026-12-01, none of 54 positions reached its target (14–15% away) or its stop (7–7.6%).
+Outcome counts were read; returns were not.
+
+**What changed:**
+- **`agents/scanner.py`:** `BOOK_STOP_ATR` and `BOOK_TARGET_ATR` go from 1.5 / 3.0 to
+  1.0 / 1.0. That is H-EX rule E2, chosen from research data:
+  - **Reachable:** in 39,366 historical trades on these coins, it ends at its target in 16%,
+    at its stop in 16% and at 24h in 68%. The old rule reached its target in 0.9%.
+  - **No cost:** it costs the same as any rule on random entries. No exit rule made money
+    there, and Kaminski & Lo (2014) show a stop cannot add expected return without momentum.
+  - **No profit claim.**
+- **The window restarts:** `ARMS_FROM` and `WINDOW_FROM` move to 2026-12-04 00:00 UTC. The
+  model sees `stop_pct` and `target_pct`, so the input changed. The H-MA statistics (24h
+  close-to-close) are unchanged.
+  - The bound is 2027-06-02.
+  - Cycles of 2026-12-01 to 12-03 are never scored.
+  - Cycles before 2026-12-04 go to the trial twins.
+- **Docs:** prereg addendum f, the dashboard rule note, `PAPER_RUN.md`, `CLAUDE.md` and the
+  Q&A knowledge.
+- **Tests:** the three book-mechanics tests run with the levels their fixtures were built
+  for (`_with_book_levels`). A new `test_scanner_book_levels_are_rule_e2` pins E2 and the
+  window. The date assertions moved.
+
+**Deploy:** pull, then restart `spotsignal-dash`. The cron reads the scanner each hour, so
+the new levels apply from the next cycle.
+
 ## 2026-12-03 — H-LV instrument: `scripts/hlv_eval.py`, scheduled on scoring day
 
 **What it does:** scores the H-LV prereg on futures `cycle_log`.

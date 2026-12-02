@@ -4692,7 +4692,7 @@ def test_scoring_day_runs_each_test_once_when_due_and_never_early():
         json.dump({"started_at": "2026-11-17T18:44:50+00:00"}, open(os.path.join(d, "data", "paper_run_manifest.json"), "w"))
         f = sd.collect_facts(d)
         assert f["flip_events"] == 1 and f["run_start"].startswith("2026-11-17")
-        assert f["arms_due"] == datetime(2027, 5, 30, tzinfo=UTC), "ARMS_FROM 2026-12-01 + 180 days (addendum e)"
+        assert f["arms_due"] == datetime(2027, 6, 2, tzinfo=UTC), "ARMS_FROM 2026-12-04 + 180 days (addendum f)"
         assert f["arms_counts"] == {k: (0, 0) for k, *_ in ARMS} and not f["arms_counts_met"]
     finally:
         _restore_history_db(h, saved, path)
@@ -7090,8 +7090,8 @@ def test_scanner_four_arms_share_the_prompt_and_trial_before_arms_from():
     row = sqlite3.connect(os.path.join(d, "gemini_low.db")).execute("SELECT model, cost_usd FROM scan_cycles").fetchone()
     assert row[0] == "gemini-3.8-flash" and row[1] > 0
     assert [json.loads(x)["purpose"] for x in open(u)] == ["scanner", "scanner_gemini_low"]
-    assert s.ARMS_FROM == s.WINDOW_FROM == "2026-12-01T00:00:00+00:00", \
-        "set after the v4 trial passed its health gates (H-MA addendum e)"
+    assert s.ARMS_FROM == s.WINDOW_FROM == "2026-12-04T00:00:00+00:00", \
+        "set after the v4 trial passed (addendum e), moved with the book levels (addendum f)"
     saved_af, s.ARMS_FROM = s.ARMS_FROM, None
     try:
         assert s.arm_db("scanner.db", "2026-12-01T00:00:00+00:00", d).name == "scanner_trial.db"
@@ -7642,6 +7642,37 @@ def test_hlv_scores_only_unseen_cycles_with_its_features_and_verdicts():
     # the date guard and the smoke run
     assert hl.main(["--db", db]) == 2, "refuses before 2027-02-15"
     assert hl.main(["--db", db, "--smoke"]) == 0
+
+
+def _with_book_levels(stop, target):
+    """Run a scanner-book mechanics test with the levels its fixtures were built for (1.5 x /
+    3 x until H-MA addendum f). The mechanics (stop first, fills, the 24h cap) do not depend
+    on the multipliers; test_scanner_book_levels_are_rule_e2 pins today's."""
+    def deco(fn):
+        def wrapped():
+            import agents.scanner as sc
+            saved = sc.BOOK_STOP_ATR, sc.BOOK_TARGET_ATR
+            sc.BOOK_STOP_ATR, sc.BOOK_TARGET_ATR = stop, target
+            try:
+                fn()
+            finally:
+                sc.BOOK_STOP_ATR, sc.BOOK_TARGET_ATR = saved
+        return wrapped
+    return deco
+
+
+def test_scanner_book_levels_are_rule_e2():
+    """H-MA addendum f (2026-12-03): the books use H-EX rule E2, stop 1 x and target 1 x the
+    24h ATR (ATR(1h) x sqrt 24), so a target is reachable within the 24h hold; the model is
+    shown the same levels it is traded at; the window restarted with them."""
+    import agents.scanner as s
+    assert (s.BOOK_STOP_ATR, s.BOOK_TARGET_ATR, s.BOOK_HOLD_H) == (1.0, 1.0, 24)
+    k = 24 ** 0.5
+    lo, hi = s.book_levels("LONG", 100.0, 1.0)
+    assert abs(lo - (100 - k)) < 1e-9 and abs(hi - (100 + k)) < 1e-9
+    lo, hi = s.book_levels("SHORT", 100.0, 1.0)
+    assert abs(lo - (100 + k)) < 1e-9 and abs(hi - (100 - k)) < 1e-9, "a SHORT stops above, targets below"
+    assert s.ARMS_FROM == s.WINDOW_FROM == "2026-12-04T00:00:00+00:00", "the window restarts with the levels"
 
 
 def _v4_reply(top, coins=None):
@@ -8831,10 +8862,10 @@ if __name__ == "__main__":
     run("H-FLP-C flip shadow: ask, log, no raise",  test_flip_shadow_asks_before_the_flip_logs_one_row_and_never_raises)
     run("H-FLP-C table + hook precede the close",   test_flip_opinions_table_and_run_bot_hook_precede_the_close)
     run("H-FLP-C eval: value, verdict, replay",     test_flip_shadow_eval_value_verdict_and_replay_follow_the_prereg)
-    run("H-SC scanner: closed bars, numbers only",  test_scanner_snapshot_uses_closed_bars_and_passes_numbers_only)
+    run("H-SC scanner: closed bars, numbers only",  _with_book_levels(1.5, 3.0)(test_scanner_snapshot_uses_closed_bars_and_passes_numbers_only))
     run("H-SC scanner: store, dedupe, error row",   test_scanner_run_once_stores_dedupes_and_logs_a_failure_as_data)
     run("H-SC eval: excess, days, verdict, leak",   _before_scanner_reset(test_scanner_eval_excess_day_unit_verdict_and_leakage))
-    run("scanner paper book: open, stop, target, time", test_scanner_paper_book_opens_one_per_coin_and_exits_stop_first_target_or_time)
+    run("scanner paper book: open, stop, target, time", _with_book_levels(1.5, 3.0)(test_scanner_paper_book_opens_one_per_coin_and_exits_stop_first_target_or_time))
     run("re-entry anchor only from the current run", test_live_reentry_anchor_comes_only_from_the_current_run)
     run("H-SC2 hybrid arm: engine fields, own db",  test_scanner_hybrid_arm_adds_engine_fields_only_to_its_own_prompt_and_db)
     run("gemini adapter: thinking billed, 2027 price", test_llm_gemini_adapter_counts_thinking_as_output_and_prices_by_date)
@@ -8850,7 +8881,7 @@ if __name__ == "__main__":
     run("scanner digest: per arm, silent when quiet", _before_scanner_reset(test_scanner_digest_lists_opens_and_closes_per_arm_and_is_silent_when_quiet))
     run("H-SCD diag: parts, split, hash lock",      test_scanner_diag_parts_on_synthetic_data_follow_the_prereg)
     run("resting orders fill at their level",     test_resting_orders_fill_at_their_level_between_checks)
-    run("scanner book: answer-price entry, 1m first hour", test_scanner_book_enters_at_the_answer_price_and_walks_its_first_hour_from_there)
+    run("scanner book: answer-price entry, 1m first hour", _with_book_levels(1.5, 3.0)(test_scanner_book_enters_at_the_answer_price_and_walks_its_first_hour_from_there))
     run("dashboard: read-only, local, no blank",    _before_scanner_reset(test_dashboard_reads_only_binds_locally_and_survives_a_broken_panel))
     run("basis own checkpoint, no stale reason", test_basis_has_its_own_checkpoint_and_a_disabled_condition_leaves_no_reason)
     run("S/R pruned after H-SR FAIL: 24.25/21.75", test_support_resistance_is_pruned_from_both_modes_after_h_sr_failed)
@@ -8876,6 +8907,7 @@ if __name__ == "__main__":
     run("H-ST/H-G3 gates per candle per prereg",  test_gates_candle_ic_classifies_vetoes_and_stack_and_scores_per_prereg)
     run("H-SS sell-side gates: pooled, per prereg", test_sell_side_gates_pools_sells_and_scores_per_prereg)
     run("H-LV live fields: window, features, Holm", test_hlv_scores_only_unseen_cycles_with_its_features_and_verdicts)
+    run("scanner book levels: rule E2, window moved", test_scanner_book_levels_are_rule_e2)
 
     print(f"\n{'══' * 20}")
     total = PASS + FAIL
