@@ -1455,7 +1455,9 @@ FIXED_TESTS = (("Data long/short memprediksi harga", "8 altcoin + BTC",
                ("Veto Claude untuk bot BTC", "per kejadian sinyal",
                 datetime(2026, 11, 28, 21, 51, 54, tzinfo=UTC), datetime(2027, 2, 26, 21, 51, 54, tzinfo=UTC)),
                ("Perbaikan engine: aturan varian dan arah basis", "siklus bot run 6",
-                datetime(2026, 11, 28, 21, 51, 54, tzinfo=UTC), datetime(2027, 1, 27, 21, 51, 54, tzinfo=UTC)))
+                datetime(2026, 11, 28, 21, 51, 54, tzinfo=UTC), datetime(2027, 1, 27, 21, 51, 54, tzinfo=UTC)),
+               ("Data live: stablecoin, open interest, dominasi BTC", "siklus futures bot BTC",
+                datetime(2026, 11, 17, tzinfo=UTC), datetime(2027, 2, 15, tzinfo=UTC)))
 
 
 def _v2_days(path):

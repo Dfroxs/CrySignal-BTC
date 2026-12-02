@@ -4658,7 +4658,7 @@ def test_scoring_day_runs_each_test_once_when_due_and_never_early():
     assert "gagal" in sent[-1] and not os.path.exists(state) or json.load(open(state)) == {}, \
         "a failed run is not marked scored"
     done = sd.run_due(mar, dict(facts, flip_events=20), state, root, run=run, send=send)
-    assert set(done) == {"H-MA", "H-SCD-1", "H-VR/H-BS", "H-DR", "H-VG", "H-FLP-C"}, \
+    assert set(done) == {"H-MA", "H-SCD-1", "H-VR/H-BS", "H-DR", "H-LV", "H-VG", "H-FLP-C"}, \
         f"{done}: H-SCD-2 waits 20 h after discovery"
     assert done.index("H-SCD-1") == done.index("H-MA") + 1, "the diagnosis runs right after H-MA"
     hma = [c for c in ran if "scripts/multiarm_eval.py" in c][0]
@@ -7436,6 +7436,214 @@ def test_scanner_random_arm_deals_pure_picks_count_matched_and_mirrors_failures(
     assert con.execute("SELECT COUNT(*) FROM scan_positions").fetchone()[0] >= 1, "it trades its own books"
 
 
+def test_gates_candle_ic_classifies_vetoes_and_stack_and_scores_per_prereg():
+    """H-ST / H-G3 (prereg 2026-11-29-gates-per-candle): a signal the live veto set turns to
+    HOLD is vetoed; the stack is read only for signals that clear every veto; returns are
+    signed by side; D, the bootstrap, the power guard and Holm follow the prereg."""
+    import numpy as np
+    import pandas as pd
+    import scripts.gates_candle_ic as g
+    rng = np.random.default_rng(1)
+    n = 620
+    idx = pd.date_range("2020-01-01", periods=n, freq="h")
+    close = 100 * np.exp(np.cumsum(rng.normal(0, 0.003, n)))
+    df = pd.DataFrame({"open": close, "high": close * 1.002, "low": close * 0.998, "close": close,
+                       "volume": 1.0}, index=idx)
+    calls = []
+
+    def scorer(window, htf, mode, thr, off):
+        i = len(calls); calls.append(off)
+        t = window.index[-1]
+        if t.hour % 3 == 0:
+            return {"type": "HOLD"}
+        if "short_term" in off:
+            return {"type": "BUY" if t.hour % 2 else "SELL"}
+        return {"type": "HOLD" if t.hour % 5 == 0 else ("BUY" if t.hour % 2 else "SELL")}
+    failing = lambda sig, mode, w, lr: ["confidence_first"] + (["fakeout_first"] if w.index[-1].hour % 7 == 0 else [])
+    rows = g.candle_rows(df, {}, "futures", "2020-01-21", "2020-01-25 23:00", scorer=scorer, failing=failing)
+    assert len(rows) and set(rows.side) == {"BUY", "SELL"}
+    first = [c for i, c in enumerate(calls) if i == 0 or "short_term" not in calls[i - 1]]
+    assert all("short_term" in c for c in first), "every candle is first scored with short_term ablated"
+    assert any("short_term" not in c for c in calls), "a signal is re-scored with the live veto set"
+    v = rows[rows.vetoed]
+    assert len(v) and all(ts.hour % 5 == 0 for ts in v.ts), "vetoed = HOLD under the live set"
+    assert v.gates.isna().all(), "the stack is read only for signals that clear every veto"
+    kept = rows[~rows.vetoed]
+    assert all(s == (["fakeout_first"] if ts.hour % 7 == 0 else []) for s, ts in zip(kept.gates, kept.ts)), \
+        "only STACK gates count; confidence_first is not in the stack"
+    spot = g.candle_rows(df, {}, "spot", "2020-01-21", "2020-01-22", scorer=scorer, failing=failing)
+    assert spot.gates.isna().all(), "H-G3 is futures only"
+    real = g.candle_rows(df, {}, "futures", "2020-01-25", "2020-01-26 08:00")   # the real engine and gates
+    assert list(real.columns) == ["ts", "idx", "side", "vetoed", "gates", "slope"] or real.empty
+    r = g.add_returns(rows, df, "1h")
+    i0 = int(r.idx.iloc[0]); sd = 1 if r.side.iloc[0] == "BUY" else -1
+    assert abs(r.r24.iloc[0] - sd * (close[i0 + 24] / close[i0] - 1) * 100) < 1e-9, "signed 24h return"
+    tail = g.add_returns(pd.DataFrame({"idx": [n - 3], "side": ["BUY"]}), df, "1h")
+    assert tail.r24.isna().all(), "a horizon past the data is NaN, not a number"
+    # D and its bootstrap
+    days = pd.date_range("2021-01-01", periods=120, freq="D")
+    p = pd.Series(rng.normal(0.5, 1, 600), index=np.repeat(days, 5) + pd.Timedelta(hours=1))
+    b = pd.Series(rng.normal(-0.5, 1, 360), index=np.repeat(days, 3) + pd.Timedelta(hours=2))
+    d, ci, pv = g.diff_boot(p, b, n_boot=500)
+    assert d > 0.7 and ci[0] > 0 and pv < 0.01
+    d2, _, pv2 = g.diff_boot(b, p, n_boot=500)
+    assert d2 < 0 and pv2 > 0.99
+    # verdicts: the power guard, PASS needs both windows and Holm, FAIL needs both <= 0
+    ok = lambda d, p, n=200: {"d": d, "p": p, "n_pass": n, "n_block": n}
+    st = {("H-ST", "futures"): {"disc": ok(0.2, 0.01), "conf": ok(0.3, 0.004)},
+          ("H-ST", "spot"): {"disc": ok(-0.1, 0.8), "conf": ok(-0.2, 0.9)},
+          ("H-G3", "futures"): {"disc": ok(0.2, 0.01), "conf": ok(0.3, 0.004, n=99)}}
+    v = g.verdicts(st)
+    assert v == {("H-ST", "futures"): "PASS", ("H-ST", "spot"): "FAIL", ("H-G3", "futures"): "INCONCLUSIVE"}, v
+    st[("H-ST", "futures")]["conf"]["p"] = 0.04          # 0.04 > 0.05/2 (two powered tests)
+    assert g.verdicts(st)[("H-ST", "futures")] == "INCONCLUSIVE", "Holm decides"
+    assert g.WINDOWS["confirmation"][1] < "2026-11-28", "no run-6 candle"
+    assert g.STACK == ("fakeout_first", "regime_counter", "trend_confluence", "psy_sl_first", "sr_first")
+    # The slope is the engine's own measure
+    w = pd.DataFrame({"close": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10.0], "ATR_14": [2.0] * 10})
+    assert abs(g.sma5_slope(w) - (8.0 - 4.0) / 2.0) < 1e-12
+
+
+def test_sell_side_gates_pools_sells_and_scores_per_prereg():
+    """H-SS (prereg 2026-11-30-sell-side-gates): SELL rows only, p is the share of D* >= 0,
+    pooling covers eligible coins only, CONFIRMED needs Holm and >= 2/3 of coins negative,
+    REFUTED is pooled D >= 0; late-listed coins start after the HTF warm-up."""
+    import numpy as np
+    import pandas as pd
+    import scripts.gates_candle_ic as g
+    import scripts.sell_side_gates as ss
+    assert ss.COINS == ("ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "LINK", "AVAX") and "BTC" not in ss.COINS
+    from scripts.alt_engine_eval import COINS as EA
+    assert tuple(EA) == ss.COINS, "the H-EA list"
+    assert ss.SPAN == ("2019-01-01", "2026-10-31 23:59") and ss.MODE == "futures"
+    rng = np.random.default_rng(3)
+    days = pd.date_range("2021-01-01", periods=150, freq="D")
+
+    def coin(d_sell, n_pass=300, n_block=150, buy_shift=0.0):
+        """Rows as add_returns leaves them: SELL passed/vetoed/stack-blocked plus BUY noise."""
+        recs = []
+        for k in range(n_pass):
+            recs.append({"ts": days[k % 150] + pd.Timedelta(hours=k % 24), "side": "SELL", "vetoed": False,
+                         "gates": [], "slope": 0.1, "r24": rng.normal(d_sell, 1), "r72": 0.0})
+        for k in range(n_block):
+            recs.append({"ts": days[k % 150] + pd.Timedelta(hours=k % 24), "side": "SELL", "vetoed": True,
+                         "gates": None, "slope": 1.0, "r24": rng.normal(0, 1), "r72": 0.0})
+            recs.append({"ts": days[k % 150] + pd.Timedelta(hours=k % 24), "side": "SELL", "vetoed": False,
+                         "gates": ["fakeout_first", "sr_first"], "slope": 0.1, "r24": rng.normal(0, 1), "r72": 0.0})
+            recs.append({"ts": days[k % 150] + pd.Timedelta(hours=k % 24), "side": "BUY", "vetoed": True,
+                         "gates": None, "slope": -1.0, "r24": 9.0 + buy_shift, "r72": 0.0})
+        return pd.DataFrame(recs)
+    worse = {c: coin(-0.6) for c in ss.COINS}                 # passed shorts worse: the gates drop the better
+    st = ss.pooled(worse, "H-SS-V", n_boot=400)
+    assert st["d"] < -0.4 and st["p"] < 0.01 and st["ci90"][1] < 0, st
+    assert st["n_negative"] == 8 and len(st["eligible"]) == 8
+    p, b = ss.split_sell(worse["ETH"], "H-SS-V")
+    assert len(b) == 150 and len(p) == 450, "the veto split: every non-vetoed SELL is passed"
+    p, b = ss.split_sell(worse["ETH"], "H-SS-G")
+    assert len(b) == 150 and len(p) == 300, "the stack split: non-vetoed SELLs only"
+    assert 9.0 not in set(p) | set(b), "BUY rows never enter a SELL test"
+    d, ci, pv = ss.boot_sell(p, b, n_boot=300)
+    nd, nci, npv = g.diff_boot(p, b, n_boot=300)
+    assert abs(d - nd) < 1e-12 and abs(pv + npv - 1) < 0.02, "p is the share of D* >= 0"
+    better = {c: coin(+0.6) for c in ss.COINS}
+    px = pd.DataFrame({"close": 100 * np.exp(np.cumsum(rng.normal(0, 0.003, 150 * 24 + 48)))},
+                      index=pd.date_range("2021-01-01", periods=150 * 24 + 48, freq="h"))
+    for t in ss.TESTS:                                          # the reported block runs end to end
+        rep = ss.reported(worse, {c: (px, {}) for c in ss.COINS}, t, ss.pooled(worse, t, n_boot=50))
+        assert rep["buy_control"]["pooled_d"] is not None and set(rep["blocked_vs_random_sell"]) == set(ss.COINS)
+        assert rep["d_sell_by_regime"]["NEUTRAL"]["n"][1] == 8 * 150
+        assert ("slope_vetoed_quartiles" in rep) == (t == "H-SS-V") and ("gate_share" in rep) == (t == "H-SS-G")
+    assert rep["gate_share"]["fakeout_first"] == 1.0 and rep["gate_share"]["psy_sl_first"] == 0.0
+    sb = ss.pooled(better, "H-SS-V", n_boot=400)
+    thin = dict(worse, **{c: coin(-0.6, n_block=60) for c in ss.COINS[:4]})
+    sthin = ss.pooled(thin, "H-SS-V", n_boot=400)
+    assert len(sthin["eligible"]) == 4 and sthin["n_block"] == 4 * 150, "pooled over eligible coins only"
+    v = ss.verdicts({"H-SS-V": st, "H-SS-G": sb})
+    assert v == {"H-SS-V": "CONFIRMED", "H-SS-G": "REFUTED"}, v
+    assert ss.verdicts({"H-SS-V": sthin, "H-SS-G": sb})["H-SS-V"] == "INCONCLUSIVE", "fewer than 5 coins"
+    mixed = dict(st, n_negative=5)                             # 5 of 8 < ceil(16/3) = 6
+    assert ss.verdicts({"H-SS-V": mixed, "H-SS-G": sb})["H-SS-V"] == "INCONCLUSIVE", ">= 2/3 of coins"
+    holm = dict(st, p=0.04)                                     # 0.04 > 0.05/2, both tests powered
+    assert ss.verdicts({"H-SS-V": holm, "H-SS-G": sb})["H-SS-V"] == "INCONCLUSIVE", "Holm decides"
+    # A coin listed after the span opens starts 200 days after its first daily bar
+    ct = np.array(pd.date_range("2020-09-22", periods=400, freq="D").values)
+    assert ss.effective_start("2019-01-01", {"4h": (None, ct), "1d": (None, ct)}) == pd.Timestamp("2021-04-10")
+    early = np.array(pd.date_range("2017-08-17", periods=400, freq="D").values)
+    assert ss.effective_start("2019-01-01", {"4h": (None, early), "1d": (None, early)}) == pd.Timestamp("2019-01-01")
+    # load passes the symbol through; BTC stays the default for H-ST/H-G3
+    import backtest, signals.ohlcv
+    seen = []
+    saved = backtest._load_htf_series, signals.ohlcv.fetch_ohlcv_df
+    backtest._load_htf_series = lambda sym, *a, **k: seen.append(("htf", sym)) or {}
+    signals.ohlcv.fetch_ohlcv_df = lambda sym, *a, **k: seen.append(("df", sym)) or pd.DataFrame()
+    try:
+        g.load("futures", "2019-01-01", "2019-02-01", symbol="SOL/USDT")
+        g.load("futures", "2019-01-01", "2019-02-01")
+    finally:
+        backtest._load_htf_series, signals.ohlcv.fetch_ohlcv_df = saved
+    assert seen == [("htf", "SOL/USDT"), ("df", "SOL/USDT"), ("htf", "BTC/USDT"), ("df", "BTC/USDT")]
+
+
+def test_hlv_scores_only_unseen_cycles_with_its_features_and_verdicts():
+    """H-LV (prereg 2026-12-03-live-fields): cycles from 2026-11-17 whose 24h return completes
+    by 2027-02-15; F1 is the 168h % change of stablecoin supply, F2 oi_change as logged, F3 the
+    24h dominance change; a 0 is a failed fetch; Holm over H-LV1/H-LV2; F3 is a screen; the
+    scorer refuses before its date."""
+    import os
+    import sqlite3
+    import tempfile
+    import numpy as np
+    import pandas as pd
+    import scripts.hlv_eval as hl
+    assert hl.FROM == pd.Timestamp("2026-11-17") and hl.RETURN_BY == pd.Timestamp("2027-02-15")
+    assert hl.BLOCK == 168 and hl.MIN_OBS == 500 and hl.N_BOOT == 2000
+    rng = np.random.default_rng(5)
+    idx = pd.date_range("2026-11-01", "2027-02-20", freq="h")
+    n = len(idx)
+    stab = 300 * np.exp(np.cumsum(rng.normal(0, 0.002, n)))
+    dom = 57 + np.cumsum(rng.normal(0, 0.02, n))
+    oi = rng.normal(0, 1, n)
+    s7 = pd.Series(stab).pct_change(168).fillna(0).to_numpy()
+    # r(t -> t+24) follows oi_change at t: the driver is shifted 24 h forward
+    price = 90_000 * np.exp(np.cumsum(np.concatenate([np.zeros(24), (0.004 * oi + 0.6 * s7 / 24)[:-24]])
+                                      + rng.normal(0, 0.003, n)))
+    d = tempfile.mkdtemp()
+    db = os.path.join(d, "h.db")
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE cycle_log (timestamp TEXT, mode TEXT, price REAL, stablecoin_b REAL, oi_change REAL, btc_dom REAL)")
+    rows = [(f"{t:%Y-%m-%d %H}:01:03", "futures", float(p), round(float(sb), 1), float(o), round(float(dm), 1))
+            for t, p, sb, o, dm in zip(idx, price, stab, oi, dom)]
+    rows[2000] = (rows[2000][0], "futures", rows[2000][2], 0.0, 0.0, 0.0)      # a failed fetch
+    rows += [(f"{t:%Y-%m-%d %H}:01:05", "spot", 1.0, 300.0, None, 57.0) for t in idx[::4]]
+    con.executemany("INSERT INTO cycle_log VALUES (?,?,?,?,?,?)", rows)
+    con.commit(); con.close()
+    df = hl.load(db)
+    assert df.index.min() >= hl.FROM - pd.Timedelta(hours=192), "only the lookback before FROM is read"
+    assert df.loc[idx[2000], ["stablecoin_b", "oi_change", "btc_dom"]].isna().all(), "0 is a failed fetch"
+    f = hl.features(df)
+    t = pd.Timestamp("2026-12-20 10:00")
+    assert abs(f.loc[t, "stable_7d"] - (df.loc[t, "stablecoin_b"] / df.loc[t - pd.Timedelta(hours=168), "stablecoin_b"] - 1) * 100) < 1e-9
+    assert abs(f.loc[t, "dom_24h"] - (df.loc[t, "btc_dom"] - df.loc[t - pd.Timedelta(hours=24), "btc_dom"])) < 1e-9
+    assert abs(f.loc[t, "fwd_24h"] - (df.loc[t + pd.Timedelta(hours=24), "price"] / df.loc[t, "price"] - 1)) < 1e-12
+    w = hl.window(f)
+    assert w.index.min() == hl.FROM and w.index.max() == hl.RETURN_BY - pd.Timedelta(hours=24)
+    stats, v, rep, _ = hl.score(db, n_boot=200)
+    assert stats["H-LV2"]["ic"] > 0.05 and v["H-LV2"] == "PASS", stats["H-LV2"]
+    assert v["H-LV3"] in ("no lead", "LEAD (+)", "LEAD (-)")
+    assert set(rep) >= {"levels", "horizons", "halves", "health", "spot"}
+    # verdict rules
+    st = lambda ic, p, n=900, ci=(-0.1, 0.1): {"ic": ic, "p": p, "n": n, "ci90": ci}
+    vv = hl.verdicts({"H-LV1": st(0.2, 0.01), "H-LV2": st(-0.05, 0.7), "H-LV3": st(0.2, 0.01, ci=(0.05, 0.3))})
+    assert vv == {"H-LV1": "PASS", "H-LV2": "FAIL", "H-LV3": "LEAD (+)"}, vv
+    vv = hl.verdicts({"H-LV1": st(0.2, 0.04), "H-LV2": st(0.2, 0.6), "H-LV3": st(0, .5)})
+    assert vv["H-LV1"] == "INCONCLUSIVE", "Holm: 0.04 > 0.05/2"
+    assert hl.verdicts({"H-LV1": st(0.3, 0.001, n=499), "H-LV2": st(0.1, 0.6), "H-LV3": st(0, .5, ci=(-.3, -.1))}) == \
+        {"H-LV1": "INCONCLUSIVE", "H-LV2": "INCONCLUSIVE", "H-LV3": "LEAD (-)"}
+    # the date guard and the smoke run
+    assert hl.main(["--db", db]) == 2, "refuses before 2027-02-15"
+    assert hl.main(["--db", db, "--smoke"]) == 0
+
+
 def _v4_reply(top, coins=None):
     """A prompt-v4 reply: the `top` picks ranked first (in order), every other coin after."""
     import json
@@ -7489,8 +7697,9 @@ def test_dashboard_fixed_tests_match_their_scorers():
     import scripts.hdr_eval as hdr
     import scripts.run4b_eval as r4b
     import scripts.veto_gate_eval as vg
+    import scripts.hlv_eval as hlv
     from agents.dashboard import FIXED_TESTS
-    want = [(hdr.FROM, hdr.RETURN_BY), (vg.FROM, vg.SCORE_BY), (r4b.FROM, r4b.END)]
+    want = [(hdr.FROM, hdr.RETURN_BY), (vg.FROM, vg.SCORE_BY), (r4b.FROM, r4b.END), (hlv.FROM, hlv.RETURN_BY)]
     got = [(s.replace(tzinfo=None), e.replace(tzinfo=None)) for _, _, s, e in FIXED_TESTS]
     assert got == [(a.to_pydatetime(), b.to_pydatetime()) for a, b in want], (got, want)
 
@@ -8664,6 +8873,9 @@ if __name__ == "__main__":
     run("dash: Indonesian money, fuller glossary",  test_dashboard_money_is_indonesian_everywhere_and_glossary_explains_levels)
     run("logs never carry the Telegram token",     test_logs_never_carry_the_telegram_token)
     run("H-EA mirror twin + verdict per prereg",  test_alt_engine_mirror_twin_and_verdict_follow_the_h_ea_prereg)
+    run("H-ST/H-G3 gates per candle per prereg",  test_gates_candle_ic_classifies_vetoes_and_stack_and_scores_per_prereg)
+    run("H-SS sell-side gates: pooled, per prereg", test_sell_side_gates_pools_sells_and_scores_per_prereg)
+    run("H-LV live fields: window, features, Holm", test_hlv_scores_only_unseen_cycles_with_its_features_and_verdicts)
 
     print(f"\n{'══' * 20}")
     total = PASS + FAIL

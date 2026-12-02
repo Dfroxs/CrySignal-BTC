@@ -243,6 +243,8 @@ Bot restarted by killing the MainPID; systemd respawned it, pid 383220, active 1
     amendment, exits changed).
   - **Unchanged:** H-VR/H-BS (signals unchanged), H-FLP-C (scored by replay), H-SC, H-SC2,
     H-DR and the manifest.
+  - **PR #65 (H-VG amendment)** pulled 2026-11-20 03:29 at `67e7a63`; dashboard restart only.
+    Its trading-path diff is empty, and the bot stayed at pid 413608.
 - **2026-11-19 16:34:53 UTC: bot restarted at `8ca245a`** (PR #61), pid 406603. No position
   was open. The re-entry gate now ignores anchors opened before the manifest's `started_at`.
   Run 3's SHORT WIN at $68,900 had blocked 26 futures SHORTs. Spot is covered too; that has
@@ -624,6 +626,9 @@ Anything above zero means those cycles are contaminated. It was **0** across all
 - **The Mac's pull is also a watchdog.** It flags a VPS that does not answer, a bot with no
   cycle in 3 h, or an alarm with no heartbeat (`data/alarm.ok`) in 3 h, through a macOS
   notification and Telegram sent from the Mac.
+- **Deployed 2026-11-19 03:52 UTC** (`ece8545`, PR #60), dashboard restart only.
+  `data/ops_report.ok` was seeded with today's report time, 03:30:08 UTC: that report ran on
+  the old code (its summary call is in `llm_usage.jsonl`) and wrote no heartbeat.
 - **The VPS alarm flags:**
   - the daily report not sent in 26 h (`data/ops_report.ok`);
   - scoring day not run in 26 h;
