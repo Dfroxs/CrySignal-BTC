@@ -337,7 +337,9 @@ that are indistinguishable.
 - **Cron jobs:** alarm `:10`; backup 03:00; report 03:30; derivs archive 03:40; scoring day
   04:20, which runs each scorer once when it is due; news archive `:03`; trend forward
   00:10 (H-TF2, `agents/trend_forward.py`, Donchian 20/10 states of the 9 coins into
-  `data/trend_forward.db`; no orders, no AI).
+  `data/trend_forward.db`; no orders, no AI); carry monitor 00:20 (H-CM2,
+  `agents/carry_monitor.py`, the funding "carry season" flag of the 9 coins into
+  `data/carry_monitor.db`, Telegram only when it turns ON or OFF; paper record, no orders).
 - **Secrets:** the Telegram token travels in URLs. Any process that configures logging calls
   `notifier.common.install_log_redaction()` so it never lands in a log.
 

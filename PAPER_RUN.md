@@ -63,6 +63,18 @@ in its 24h lack the three new variants.
 - **Earliest clean start:** 2027-02-18 18:00 UTC, after H-VG. An earlier start truncates
   H-VG and H-VR/H-BS, and is the owner's call.
 
+**2026-12-03: H-CM2 carry-season monitor** (prereg `2026-12-03-carry-monitor-prereg.md`).
+- **What it is:** `agents/carry_monitor.py`, run from user cron at 00:20 UTC.
+  - **Signal:** the mean over the 9 coins of each coin's last-21-settlement funding mean.
+  - **Season:** ON at ≥ 0.03%, OFF below 0.01%.
+  - **Telegram:** only on a change.
+  - **Paper record:** spot, perp and funding while ON, into `data/carry_monitor.db`.
+  - No orders.
+- **Window:** 52 weeks.
+- **Crontab line:**
+  `20 0 * * * cd ~/playground/CrySignal-BTC && ./venv/bin/python -m agents.carry_monitor >> data/carry_monitor.log 2>&1`
+- **Backups:** the database is in `backup_db.sh`.
+
 **2026-12-03: H-TF2 trend forward record** (prereg `2026-12-03-trend-donchian-prereg.md`).
 - **What it is:** `agents/trend_forward.py`, run from user cron at 00:10 UTC daily. It
   records Nakhoda's Donchian 20/10 state (hold or cash) of the 9 scanner coins into

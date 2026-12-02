@@ -7871,6 +7871,157 @@ def test_trend_forward_records_closed_bars_once_and_never_trades():
     assert "trend_forward" in open(os.path.join(os.path.dirname(tf.__file__), "..", "deploy", "backup_db.sh")).read()
 
 
+def test_funding_carry_collects_funding_pays_costs_and_liquidates_per_prereg():
+    """H-FC (prereg 2026-12-03-funding-carry): the short collects the settled rate, the hedge
+    nets spot - perp, a round trip costs 0.30%, returns are on 1.5x capital, C1 enters only
+    after the 3-day mean reaches 0.01% and from the next hour, a +45% perp spike liquidates
+    with a 1% penalty, and PASS needs the 4%/yr hurdle, Holm and 6 sleeves."""
+    import numpy as np
+    import pandas as pd
+    import scripts.funding_carry_eval as fc
+    assert (fc.ROUND_TRIP, fc.LEVERAGE, fc.LIQ_MOVE, fc.LIQ_PENALTY, fc.ENTER, fc.EXIT, fc.LOOKBACK) == \
+        (0.003, 2.0, 0.45, 0.01, 0.0001, 0.0, 9)
+    assert fc.HURDLE == 0.04 and fc.WINDOWS["confirmation"] == ("2024-01-01", "2026-08-29 23:00")
+    H = 3_600_000
+    t0 = int(pd.Timestamp("2024-01-01").timestamp() * 1000)
+    n = 24 * 40
+    opens = t0 + np.arange(n) * H
+    perp = pd.DataFrame({"open_time": opens, "close": 100.0, "high": 100.0})
+    spot = pd.DataFrame({"close": 100.0}, index=pd.to_datetime(opens, unit="ms"))
+    settle = [t0 + k * 8 * H for k in range(1, n // 8)]
+    fund = pd.DataFrame({"funding_time": [x + 3 for x in settle], "funding_rate": 0.0001})
+    df = fc.frame(perp, spot, fund)
+    assert df.index[0] == pd.Timestamp("2024-01-01 01:00"), "indexed by bar close"
+    assert df["rate"].notna().sum() == len(settle) - 1 or df["rate"].notna().sum() == len(settle)
+    c0 = fc.simulate(df, "2024-01-01", "2024-02-01", "C0")
+    k = int((c0.fund > 0).sum())
+    assert abs(c0.fund.sum() - 0.0001 * k) < 1e-12 and abs(c0.hedge.sum()) < 1e-12
+    assert abs(c0.cost.sum() - 0.003) < 1e-12, "one round trip"
+    assert abs(c0.pnl.sum() - (0.0001 * k - 0.003) / 1.5) < 1e-12, "on capital = 1.5 x notional"
+    # C1: negative funding first, then positive; enters only once the 9-settlement mean >= 0.01%
+    rates = np.where(np.arange(len(settle)) < 30, -0.0002, 0.0002)
+    df1 = fc.frame(perp, spot, pd.DataFrame({"funding_time": settle, "funding_rate": rates}))
+    c1 = fc.simulate(df1, "2024-01-01", "2024-02-01", "C1")
+    first_fund = c1.index[c1.fund != 0][0]
+    roll = df1["rate"].dropna().rolling(9).mean()
+    trigger = roll[roll >= 0.0001].index[0]
+    assert first_fund > trigger, "enters from the hour after the deciding settlement"
+    assert (c1.fund[c1.fund != 0] > 0).all() and c1.attrs["entries"] == 1
+    # liquidation: the perp's high reaches +50% once
+    spike = perp.copy(); spike.loc[300, "high"] = 150.0
+    c0l = fc.simulate(fc.frame(spike, spot, fund), "2024-01-01", "2024-02-01", "C0")
+    assert c0l.attrs["liquidations"] == 1 and c0l.attrs["entries"] == 2, "C0 re-enters after a liquidation"
+    assert abs(c0l.cost.sum() - (0.003 * 2 + 0.01)) < 1e-12
+    # hedge: spot +1% and perp +2% in one hour costs the short side 1%
+    p2 = perp.copy(); p2.loc[200:, "close"] = 102.0; s2 = spot.copy(); s2.iloc[200:, 0] = 101.0
+    h = fc.simulate(fc.frame(p2, s2, fund), "2024-01-01", "2024-02-01", "C0")
+    assert abs(h.hedge.sum() - (0.01 - 0.02)) < 1e-9
+    # bootstrap against the hurdle, Holm, verdicts
+    m, ci, pv = fc.boot(np.full(60, 0.002), n_boot=200)
+    assert abs(m - 0.104) < 1e-12 and pv == 0.0
+    st = lambda d, c, p, pos=7, el=9: {"disc": d, "conf": c, "p": p, "pos": pos, "elig": el}
+    assert fc.verdicts({"C0": st(0.05, 0.08, 0.001), "C1": st(0.05, -0.01, 0.99)}) == {"C0": "PASS", "C1": "FAIL"}
+    assert fc.verdicts({"C0": st(0.05, 0.03, 0.001), "C1": st(-0.01, 0.08, 0.001)}) == \
+        {"C0": "INCONCLUSIVE", "C1": "INCONCLUSIVE"}, "under the hurdle / discovery not positive"
+    assert fc.verdicts({"C0": st(0.05, 0.08, 0.001, pos=5), "C1": st(0.05, 0.08, 0.06)}) == \
+        {"C0": "INCONCLUSIVE", "C1": "INCONCLUSIVE"}, "5 of 9 sleeves; Holm step-down 0.06 > 0.05"
+    assert fc.verdicts({"C0": st(0.05, 0.08, 0.03), "C1": st(0.05, 0.08, 0.04)}) == \
+        {"C0": "INCONCLUSIVE", "C1": "INCONCLUSIVE"}, "Holm: the smaller p 0.03 > 0.025 stops both"
+    wk = fc.weekly({"BTC": c0}, "2024-01-01", "2024-02-01")
+    assert abs(wk.sum() - c0.pnl.sum() / 9) < 1e-12, "1/N of capital per sleeve; missing sleeves are cash"
+
+
+def test_carry_monitor_flags_seasons_with_hysteresis_and_scores_per_prereg():
+    """H-CM1 (prereg 2026-12-03-carry-monitor): the universe signal is the mean of each coin's
+    21-settlement mean; ON at >= 0.03%, OFF below 0.01%, unchanged between; a decision at T
+    applies from the bar closing T + 1h; the carry is held exactly while ON; PASS needs 12
+    in-season weeks, >= 4%/yr at p <= 0.05, and beating always-on."""
+    import numpy as np
+    import pandas as pd
+    import scripts.carry_monitor_eval as cm
+    assert cm.FRESH == ("LTC", "BCH", "DOT", "ATOM", "TRX", "ETC", "FIL", "XLM", "ALGO", "VET")
+    assert (cm.ON, cm.OFF, cm.WINDOW, cm.MIN_WEEKS, cm.HURDLE) == (0.0003, 0.0001, 21, 12, 0.04)
+    import scripts.funding_carry_eval as fc
+    assert not set(cm.FRESH) & set(fc.COINS)
+    H = 3_600_000
+    t0 = int(pd.Timestamp("2021-01-01").timestamp() * 1000)
+    n = 24 * 60
+    opens = t0 + np.arange(n) * H
+    settle = [t0 + k * 8 * H for k in range(1, n // 8)]
+    level = np.r_[np.full(40, 0.0001), np.full(60, 0.0006), np.full(40, 0.00015), np.full(40, -0.0001)][:len(settle)]
+    def coin(scale=1.0):
+        perp = pd.DataFrame({"open_time": opens, "close": 100.0, "high": 100.0})
+        spot = pd.DataFrame({"close": 100.0}, index=pd.to_datetime(opens, unit="ms"))
+        return fc.frame(perp, spot, pd.DataFrame({"funding_time": settle, "funding_rate": level * scale}))
+    frames = {"A": coin(), "B": coin()}
+    sig = cm.signal(frames)
+    assert abs(sig.iloc[-1] - (-0.0001)) < 1e-12 and abs(sig.iloc[0] - 0.0001) < 1e-12
+    st = cm.season_states(sig)
+    on_t = st[st].index[0]
+    assert sig[on_t] >= 0.0003 and (sig[st.index < on_t] < 0.0003).all()
+    mid = st[(st.index > on_t) & (sig < 0.0003) & (sig >= 0.0001)]
+    assert len(mid) and mid.all(), "between the thresholds the state holds"
+    off_t = st[(st.index > on_t) & ~st].index[0]
+    assert sig[off_t] < 0.0001
+    mask = cm.hourly_mask(st, frames["A"].index)
+    assert not mask[on_t] and mask[on_t + pd.Timedelta(hours=1)], "applies from the next hour"
+    sl = cm.simulate_mask(frames["A"], mask, "2021-01-01", "2021-03-01")
+    held_hours = (sl.fund != 0).sum()
+    assert sl.attrs["entries"] == 1 and abs(sl.cost.sum() - 0.003) < 1e-12
+    assert (sl.fund[~mask.reindex(sl.index, fill_value=False)] == 0).all(), "no funding outside a season"
+    stale = dict(frames); stale["C"] = coin(10.0).iloc[: 24 * 20]
+    s2 = cm.signal(stale)
+    assert abs(s2.iloc[-1] - sig.iloc[-1]) < 1e-12, "a coin whose settlements stop drops out after 24h"
+    assert cm.verdict(0.08, 0.01, 20, 0.03) == "PASS"
+    assert cm.verdict(0.08, 0.01, 11, 0.03) == "INCONCLUSIVE", "fewer than 12 in-season weeks"
+    assert cm.verdict(0.05, 0.01, 20, 0.06) == "FAIL", "not better than always-on"
+    assert cm.verdict(-0.01, 0.9, 20, -0.02) == "FAIL"
+    assert cm.verdict(0.05, 0.2, 20, 0.01) == "INCONCLUSIVE", "above the hurdle but not significant"
+
+
+def test_carry_monitor_alerts_only_on_a_season_change_and_records_paper_days():
+    """H-CM2: the live monitor takes each coin's last 21 settled rates, needs >= 5 coins,
+    applies the 0.03% / 0.01% hysteresis across runs, sends one Telegram message per change
+    and none otherwise, records paper days while ON (and the closing day), and has no order
+    path."""
+    import os
+    import tempfile
+    from datetime import UTC, datetime, timedelta
+    import agents.carry_monitor as cmo
+    assert cmo.COINS == ("BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "LINK", "AVAX")
+    level = {"v": 0.0001}
+    fail = set()
+    def get(url, params):
+        sym = params["symbol"]
+        if sym[:-4] in fail:
+            raise RuntimeError("network")
+        if url.endswith("fundingRate"):
+            return [{"fundingTime": 1_700_000_000_000 + k * 28_800_000, "fundingRate": str(level["v"])} for k in range(30)]
+        return {"price": "100.0"}
+    con = cmo.connect(os.path.join(tempfile.mkdtemp(), "c.db"))
+    sent = []
+    t = datetime(2026, 12, 4, 0, 20, tzinfo=UTC)
+    assert cmo.run(con, get, sent.append, now=t) is False and sent == []
+    level["v"] = 0.0004
+    assert cmo.run(con, get, sent.append, now=t + timedelta(days=1)) is True
+    assert len(sent) == 1 and "ON" in sent[0]
+    level["v"] = 0.0002                                          # between thresholds: stays ON, no message
+    assert cmo.run(con, get, sent.append, now=t + timedelta(days=2)) is True and len(sent) == 1
+    level["v"] = 0.00005
+    assert cmo.run(con, get, sent.append, now=t + timedelta(days=3)) is False
+    assert len(sent) == 2 and "OFF" in sent[1]
+    days = con.execute("SELECT day, COUNT(*), SUM(state) FROM paper_days GROUP BY day ORDER BY day").fetchall()
+    assert [d[0] for d in days] == ["2026-12-05", "2026-12-06", "2026-12-07"], "ON days plus the closing day"
+    assert days[0][1] == 9 and days[-1][2] == 0
+    fail.update({"BTC", "ETH", "SOL", "BNB", "XRP"})            # only 4 coins left: no decision
+    level["v"] = 0.001
+    assert cmo.run(con, get, sent.append, now=t + timedelta(days=4)) is False and len(sent) == 2
+    assert con.execute("SELECT value FROM meta WHERE key='first_day'").fetchone()[0] == "2026-12-04"
+    src = open(cmo.__file__).read()
+    assert not any(w in src for w in ("create_order", "/fapi/v1/order", "trading.")), "no order path"
+    assert "carry_monitor" in open(os.path.join(os.path.dirname(cmo.__file__), "..", "deploy", "backup_db.sh")).read()
+
+
 def _v4_reply(top, coins=None):
     """A prompt-v4 reply: the `top` picks ranked first (in order), every other coin after."""
     import json
@@ -9108,6 +9259,9 @@ if __name__ == "__main__":
     run("H-XS cross-sectional: ranks, turnover, Holm", test_xs_momentum_ranks_charges_turnover_and_scores_per_prereg)
     run("H-TF Donchian: Nakhoda rule + criteria", test_trend_eval_is_nakhodas_donchian_and_criteria)
     run("H-TF2 forward: closed bars, once, no trading", test_trend_forward_records_closed_bars_once_and_never_trades)
+    run("H-FC funding carry: P&L, C1, liquidation", test_funding_carry_collects_funding_pays_costs_and_liquidates_per_prereg)
+    run("H-CM carry monitor: flag, hysteresis, verdict", test_carry_monitor_flags_seasons_with_hysteresis_and_scores_per_prereg)
+    run("H-CM2 live monitor: alert on change, paper", test_carry_monitor_alerts_only_on_a_season_change_and_records_paper_days)
 
     print(f"\n{'══' * 20}")
     total = PASS + FAIL
