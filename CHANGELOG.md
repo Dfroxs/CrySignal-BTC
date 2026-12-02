@@ -4,6 +4,120 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-12-03 — H-CM1 scored: PASS, the first out-of-sample pass in this project
+
+`docs/superpowers/specs/2026-12-03-carry-monitor-results.md`.
+- **The result:** on 10 perps no test here had touched (LTC, BCH, DOT, ATOM, TRX, ETC, FIL,
+  XLM, ALGO, VET), 2020 to 2026-11, the carry-season flag (7-day funding ≥ 3× baseline)
+  earned **+26.2%/yr on capital in season**, CI [+20.9, +34.1], over 55 weeks.
+- **The comparison:** +5.0% always-on and −0.6% out of season.
+- **Breadth:** all 10 coins are positive in season. It is robust to the thresholds.
+- **Caveats:**
+  - The seasons cluster (8 of 11 in 2020–21), and there has been none since 2024-12.
+  - Liquidations are frequent and are costed.
+  - As a yearly yield it is about +4 to +7%/yr, depending on what idle capital earns.
+
+**Licensed:** the live monitor H-CM2, with paper only. Capital is the owner's decision.
+
+## 2026-12-03 — H-CM instruments: `scripts/carry_monitor_eval.py` and `agents/carry_monitor.py`
+
+**H-CM1** (`scripts/carry_monitor_eval.py`):
+- **The flag:** the universe signal (the mean of each coin's 21-settlement mean, with a coin
+  dropped 24h after its settlements stop), with 0.03% / 0.01% hysteresis. A decision at T
+  applies from the bar closing T + 1h.
+- **The carry:** H-FC's, held exactly while ON.
+- **The verdict:** in-season weeks (ON for at least half the week) against the 4% hurdle,
+  and against always-on C0.
+
+**H-CM2** (`agents/carry_monitor.py`, daily at 00:20 UTC):
+- **Signal:** each coin's last 21 settled rates, needing at least 5 coins.
+- **State:** the hysteresis is carried across runs.
+- **Telegram:** one message per change, and none otherwise.
+- **Paper record:** `paper_days` while ON, plus the closing day.
+- **No order path.** The database is backed up.
+
+**Data:** the 10 fresh perps (LTC, BCH, DOT, ATOM, TRX, ETC, FIL, XLM, ALGO, VET) are
+fetched on the VPS. The Mac's IP got a Binance 418 (temporary ban) during the first
+attempt, so that attempt was stopped.
+
+**Tests:** two new tests: the flag, hysteresis, timing, stale coins and verdicts; and the
+monitor's alerts, paper days, the coin guard and no order path.
+
+## 2026-12-03 — Prereg: H-CM, a "carry season" monitor
+
+`docs/superpowers/specs/2026-12-03-carry-monitor-prereg.md`.
+
+**The flag:** the universe's mean 7-day funding ≥ 0.03% per 8h (3× baseline) turns the
+season ON; < 0.01% turns it OFF. Inside a season the position is H-FC's carry, unchanged.
+
+**H-CM1 (historical):** 10 Binance perps no test here has touched (LTC, BCH, DOT, ATOM, TRX,
+ETC, FIL, XLM, ALGO, VET), 2020 to 2026-11.
+- **PASS needs:** at least 12 in-season weeks, in-season net ≥ 4%/yr with p ≤ 0.05, and
+  in-season above always-on.
+- **The 9 scanner coins are design data** (H-FC's per-year table), described only.
+
+**H-CM2 (live):** a daily monitor on the 9 coins with a Telegram alert only when a season
+turns ON or OFF, plus a paper carry record while ON. No orders, 52 weeks.
+
+## 2026-12-03 — H-FC scored: both INCONCLUSIVE (carry real but under the 4%/yr hurdle)
+
+`docs/superpowers/specs/2026-12-03-funding-carry-results.md`.
+- **C0** (always on): +5.5%/yr in discovery and +2.9%/yr in confirmation, CI [+1.9, +4.1].
+- **C1** (switch): +6.2%/yr and +2.0%/yr.
+- **Both** are positive in 8–9 of 9 sleeves with a worst drawdown under 1%, but below the
+  stablecoin-yield hurdle.
+- **By year:** +17.6% in 2021, then about 0–6%; 2025–26 is close to 0.
+
+**Licensed:** no forward carry book. The carry is regime-bound: it pays in euphoric phases.
+
+## 2026-12-03 — H-FC instrument: `scripts/funding_carry_eval.py`
+
+**What it computes:**
+- **One sleeve per coin:** long spot + short perp.
+  - **Hourly P&L:** spot − perp return. At each settlement the short collects the settled
+    rate; a negative rate is paid.
+  - **Costs and capital:** 0.30% per round trip, half at each side. Returns are on 1.5×
+    notional (L = 2).
+  - **Liquidation:** a +45% perp high liquidates the spell with a 1% penalty.
+- **The rules:**
+  - **C0:** always on; after a liquidation it re-enters the next hour.
+  - **C1:** the 9-settlement mean decides at each settlement and applies from the next hour.
+- **Portfolio:** 1/N pooled weekly returns on capital, with missing or flat sleeves in cash.
+- **Inference:** a 4-week block bootstrap of the annualised mean against the 4%/yr hurdle,
+  Holm over C0 and C1, and at least 6 eligible sleeves positive.
+- **Reported:** per-sleeve funding, hedge and costs; liquidations; by year; the late months;
+  L = 1 and L = 3; costs; C1 thresholds.
+
+**Data:**
+- Spot 1h bars (2019-12 to 2026-11) were fetched from the Mac, which reaches Binance again.
+- Perp and funding history comes from the VPS (`fetch_futures_history.py`, 2020-01 to
+  2026-11).
+
+**Tests:** a new test covering funding collected, the hedge, one round trip, the return on
+capital, C1's next-hour entry, a liquidation with C0 re-entering, and the hurdle, Holm and
+sleeve verdicts.
+
+## 2026-12-03 — Prereg: H-FC, delta-neutral funding carry on the 9 scanner coins
+
+`docs/superpowers/specs/2026-12-03-funding-carry-prereg.md`, written before any carry return
+on these coins. It was prompted by the GitHub survey (Hummingbot's funding-rate arbitrage)
+and by BIS WP 1087 ("Crypto carry", above 10%/yr historically).
+
+**The position:** long spot + short Binance USDT-M perp, per coin.
+- **P&L:** funding collected plus the hedge's P&L, minus 0.30% per round trip.
+- **Capital:** spot plus 50% perp margin (L = 2), with a liquidation approximation at a +45%
+  rally.
+
+**The rules:**
+- **C0:** always on.
+- **C1:** enter when the 3-day mean funding is ≥ 0.01% per 8h, exit when it is < 0.
+
+**How it is judged:**
+- **Discovery:** 2020–2023. **Confirmation:** 2024 to 2026-08-29.
+- **PASS needs:** confirmation net ≥ 4%/yr on capital (the stablecoin-yield hurdle), Holm
+  over C0 and C1, and at least 6 of 9 sleeves positive.
+- **PASS licenses** a forward paper carry book.
+
 ## 2026-12-03 — H-TF2: `agents/trend_forward.py`, the forward Donchian record
 
 **What it does:**
