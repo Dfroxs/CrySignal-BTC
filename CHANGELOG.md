@@ -4,6 +4,119 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-12-03 — H-LV instrument: `scripts/hlv_eval.py`, scheduled on scoring day
+
+**What it does:** scores the H-LV prereg on futures `cycle_log`.
+- **Window:** cycles from 2026-11-17 whose 24h return completes by 2027-02-15.
+- **Features:**
+  - **F1:** the % change of `stablecoin_b` over 168h, using the latest cycle at or before
+    t − 168h.
+  - **F2:** `oi_change`, as logged.
+  - **F3:** the change in `btc_dom` over 24h.
+  - A 0 is a failed fetch and becomes NaN.
+- **Statistics:** Spearman IC with a 168h moving-block bootstrap (2,000 resamples, seed
+  2026). Holm runs over H-LV1 and H-LV2. H-LV3 is a screen ("LEAD (+/−)" or "no lead"). The
+  power guard is 500 cycles.
+- **Reported, never criteria:** levels, 4h and 12h horizons, the two halves, spot cycles
+  and health.
+- **Guards:** it refuses to score before 2027-02-15 00:00 UTC. `--smoke` prints counts only.
+  It opens the database read-only.
+
+**Scheduling:**
+- `agents/scoring_day.py` runs it on its date.
+- The dashboard's progress board shows it (`FIXED_TESTS`).
+
+**Smoke on the VPS (2026-12-03, counts only):** 380 futures cycles from 2026-11-17; 356 with
+F1 and a 24h return, 356 with F2 and 355 with F3.
+
+**Tests:** a new test covering the window bounds, the lookback, the placeholders, each
+feature's arithmetic, a planted effect found, every verdict branch including Holm and the
+power guard, the date guard and the smoke run. The scoring-day and dashboard-date tests now
+include H-LV.
+
+**Deploy:** pull, then restart `spotsignal-dash`. The trading path is not touched.
+
+## 2026-12-03 — Prereg: H-LV, the untested live-only fields
+
+`docs/superpowers/specs/2026-12-03-live-fields-prereg.md`, written before any IC on its
+window.
+
+- **What it tests:** BTC futures `cycle_log`, from 2026-11-17 to returns complete by
+  2027-02-15 (about 90 days, scored after that date).
+  - **H-LV1:** the 7-day change in stablecoin supply, IC > 0.
+  - **H-LV2:** BTC open-interest change, IC > 0.
+  - **H-LV3:** a screen of the 24h change in BTC dominance.
+- **Why these three:** every other live field already has a test (H-L, H-D/H-DR, H-F4,
+  H-MK, H-FG). These three have only run-3 descriptive leads, so cycles up to 2026-11-16
+  are design data.
+- **Levels are reported only:** the run-3 `stablecoin_b` lead (+0.28) was on a trending
+  level, most likely an artifact.
+- **`news_sentiment` is excluded:** 370 of 380 cycles were BEARISH, so it is near-constant.
+- **Statistics:** 168h block bootstrap, Holm over H-LV1 and H-LV2. The power statement:
+  about 13 independent blocks.
+- **Instrument:** `scripts/hlv_eval.py`, still to be written before 2027-02-15 and added to
+  scoring day.
+
+## 2026-12-03 — H-SS scored: both INCONCLUSIVE
+
+`docs/superpowers/specs/2026-12-03-sell-side-gates-results.md`. On the eight scanner
+altcoins, futures 1h from 2019 to 2026-10, SELL signals only:
+- **H-SS-V** (`short_term` veto): pooled D_SELL −0.09 pp, p 0.27, negative in 4 of 8 coins.
+  The BTC pattern does not carry over.
+- **H-SS-G** (Phase 3 stack): pooled D_SELL −0.17 pp, p 0.10, negative in all 8 coins. The
+  direction replicates, but Holm needs p ≤ 0.025.
+
+**Licensed:** no change; both gates stay on both sides.
+
+## 2026-11-30 — H-SS instrument: `scripts/sell_side_gates.py`
+
+**What it does:** per the H-SS prereg, it replays the BTC bot's futures engine on the eight
+scanner altcoins from 2019 to 2026-10. It keeps SELL signals only and pools the coins.
+- **Statistic:** D_SELL (passed − blocked) per coin and pooled. The pooled bootstrap
+  resamples 7-day blocks of UTC days jointly across coins. p is the share of D* ≥ 0.
+- **Eligibility:** a coin needs at least 100 passed and 100 blocked SELLs, and a test needs
+  at least 5 eligible coins.
+- **Verdicts:** CONFIRMED needs Holm and D_SELL < 0 in at least ⅔ of the eligible coins.
+  REFUTED is a pooled D_SELL ≥ 0.
+- **Late listings:** a coin listed after 2019 starts 200 days after its first daily bar,
+  once the 1d EMA200 is warm.
+- **Data handling:** per-coin raw data and rows are cached, with 5 retries per fetch.
+  `--count-only` is the smoke run.
+
+**Supporting changes:**
+- `gates_candle_ic.load` gains `symbol`. BTC stays the default, and H-ST/H-G3 re-score
+  identically from the cache.
+- **Tests:** a new test covering the SELL-only splits, the p direction, pooling over
+  eligible coins only, every verdict branch, the warm-up start, the symbol pass-through and
+  the reported block.
+
+## 2026-11-30 — Prereg: H-SS, do the gates throw away the better shorts?
+
+`docs/superpowers/specs/2026-11-30-sell-side-gates-prereg.md`, written before any figure on
+its data. It tests the lead from H-ST/H-G3: in both BTC windows, the `short_term` veto and the
+futures Phase 3 stack dropped the better SELLs.
+
+- **Data:** the scanner's eight altcoins, futures 1h, 2019 to 2026-10. BTC is excluded
+  because the lead was read from it.
+- **Statistic:** D_SELL (passed − blocked) pooled over the coins, with a day-block bootstrap
+  over all coins together, Holm over the two gates, and D_SELL < 0 in at least ⅔ of the
+  coins.
+- **CONFIRMED licenses** a run-7 prereg applying that gate to BUYs only, as a data-yield
+  change with no profit claim.
+
+## 2026-11-30 — H-ST and H-G3 scored: all three INCONCLUSIVE
+
+`docs/superpowers/specs/2026-11-30-gates-per-candle-results.md`. Per candle, with every
+group well above the 100-candle power guard (smallest 380):
+- **H-ST futures** (`short_term` veto): D +0.18 pp in discovery, −0.01 in confirmation.
+- **H-ST spot:** −0.25, then +0.23.
+- **H-G3** (futures Phase 3 stack): +0.05, then +0.01; confirmation p 0.47.
+
+**Licensed:** no change; both gates stay. Any selection they do is well under 0.2 pp per 24h.
+
+**Lead, not a finding (reported, not pre-registered):** in both windows the gates keep the
+better BUYs and drop the better SELLs (D on SELLs −0.11 to −0.44). Worth its own prereg.
+
 ## 2026-11-30 — H-MA v4 window opens 2026-12-01 00:00 UTC (addendum e)
 
 **The owner chose 1 Dec and asked to merge at 18 of 24 v4 trial cycles.** Health so far, on
@@ -21,8 +134,30 @@ v4 cycles only, with no return looked at:
   180-day bound, 2027-05-30.
 - `PAPER_RUN.md`, `CLAUDE.md` and the Q&A knowledge are updated.
 
+**24-cycle gate (2026-11-30 22:35 UTC):** every arm passed, with 25 v4 cycles and 0 errors.
+Claude low ran at 6.7 / 9.4 s and Gemini low at 5.9 / 6.8 s. None is dropped.
+
 **Deploy:** pull, then restart `spotsignal-dash` (it reads `ARMS_FROM` at import). The
 scanner needs no restart; the cron reads the file each hour.
+
+## 2026-11-29 — Prereg: H-ST and H-G3, the BTC bot's gates measured per candle
+
+`docs/superpowers/specs/2026-11-29-gates-per-candle-prereg.md`, written before any figure.
+
+**What it tests:**
+- **H-ST:** the engine's `short_term` (5-SMA slope) veto, the only gate never tested, in
+  futures 1h and spot 4h.
+- **H-G3:** the futures Phase 3 stack (`fakeout_first`, `regime_counter`,
+  `trend_confluence`, `psy_sl_first`), as one unit.
+
+**How:** every candle on which the engine produced a signal is a unit, not every trade.
+That avoids the power-guard dead end of every earlier gate test.
+- **Windows:** discovery 2019–2022, confirmation 2023 to 2026-10.
+- **Statistic:** the passed − blocked difference in 24h directional return.
+- **Inference:** a 7-day block bootstrap, with Holm across the three tests.
+
+**Scope:** it changes nothing in run 6. The instrument is still to be built:
+`scripts/gates_candle_ic.py`.
 
 ## 2026-11-29 — Scanner prompt v4: a forced ranking, top 2 traded (H-MA addendum d)
 

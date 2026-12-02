@@ -45,7 +45,8 @@ def tests(facts):
     from scripts.hdr_eval import RETURN_BY as HDR_DATE
     from scripts.run4b_eval import END as RUN4B_DATE
     from scripts.veto_gate_eval import SCORE_BY as HVG_DATE
-    hdr, run4b, hvg = _utc(HDR_DATE), _utc(RUN4B_DATE), _utc(HVG_DATE)
+    from scripts.hlv_eval import RETURN_BY as HLV_DATE
+    hdr, run4b, hvg, hlv = _utc(HDR_DATE), _utc(RUN4B_DATE), _utc(HVG_DATE), _utc(HLV_DATE)
     on = lambda d: (lambda f, now: (now >= d, f"tanggal {d:%d %b %Y %H:%M} UTC"))
     out = "data/scoring"
     return [
@@ -85,6 +86,9 @@ def tests(facts):
         ("H-DR", "Data long/short memprediksi harga", on(hdr),
          [[PY, "scripts/hdr_eval.py", "--derivs", "data/derivs", "--fetch-klines"],
           [PY, "scripts/hdr_eval.py", "--derivs", "data/derivs", "--out", f"{out}/H-DR.json"]]),
+        # H-LV (2026-12-03-live-fields-prereg.md): stablecoin, BTC OI, dominance on cycle_log.
+        ("H-LV", "Data live: stablecoin, open interest, dominasi BTC", on(hlv),
+         [[PY, "scripts/hlv_eval.py", "--db", "data/signal_history.db", "--out", f"{out}/H-LV.json"]]),
         ("H-VG", "Veto Claude untuk bot BTC", on(hvg),
          [[PY, "scripts/veto_gate_eval.py", "--db", "data/signal_history.db", "--out", f"{out}/H-VG.json"]]),
         ("H-FLP-C", "Opini Claude saat bot berbalik arah",

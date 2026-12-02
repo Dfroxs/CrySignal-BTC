@@ -310,3 +310,13 @@ the owner's decision.
   in the scored databases is carried.
 
 Nothing else changes.
+
+**Addendum e, the 24-cycle gate (read 2026-11-30 22:35 UTC, before the window):** every arm
+passes, so none is dropped. The read came late, because the scheduled check on the
+workstation paused while the machine slept. The criteria are unchanged.
+
+| arm | v4 cycles | errors | latency median / max | cost over the v4 trial |
+|---|---|---|---|---|
+| claude_low | 25 | 0 | 6.7 / 9.4 s | $0.565 |
+| gemini_low | 25 | 0 | 5.9 / 6.8 s | $0.091 |
+| random | 25 | 0 | — | $0 |
