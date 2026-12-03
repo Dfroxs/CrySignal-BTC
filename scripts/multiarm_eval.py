@@ -153,6 +153,7 @@ def main(argv=None):
     ends = [c.bar_close.max() for c, _ in frames.values() if len(c)]
     closes = closes_by_coin(min(starts), max(ends))
     res = score(frames, closes)
+    res["window"] = {"from": ARMS_FROM, "to": str(max(ends))}   # H-XP (2026-12-03) scores the same window
     for fam in ("selection", "profit", "thinking"):
         for k, t in res[fam].items():
             print(f"H-MA-{fam[0].upper()} {k}: {t['verdict']}  mean {t['mean']:+.3f}pp p {t['p']:.4f}")
