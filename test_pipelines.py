@@ -4658,9 +4658,12 @@ def test_scoring_day_runs_each_test_once_when_due_and_never_early():
     assert "gagal" in sent[-1] and not os.path.exists(state) or json.load(open(state)) == {}, \
         "a failed run is not marked scored"
     done = sd.run_due(mar, dict(facts, flip_events=20), state, root, run=run, send=send)
-    assert set(done) == {"H-MA", "H-SCD-1", "H-VR/H-BS", "H-DR", "H-LV", "H-VG", "H-FLP-C"}, \
+    assert set(done) == {"H-MA", "H-SCD-1", "H-XP", "H-VR/H-BS", "H-DR", "H-LV", "H-VG", "H-FLP-C"}, \
         f"{done}: H-SCD-2 waits 20 h after discovery"
     assert done.index("H-SCD-1") == done.index("H-MA") + 1, "the diagnosis runs right after H-MA"
+    assert done.index("H-XP") == done.index("H-MA") + 2, "H-XP runs in H-MA's run, after the diagnosis"
+    hxp = [c for c in ran if "scripts/exit_picks_eval.py" in c][0]
+    assert hxp[hxp.index("--hma") + 1].endswith("H-MA.json"), "H-XP takes H-MA's window from its result"
     hma = [c for c in ran if "scripts/multiarm_eval.py" in c][0]
     assert "--data" in hma and "&lt;PASS&gt; &amp;" in sent[-len(done)]
     assert sd.run_due(mar, dict(facts, flip_events=20), state, root, run=run, send=send) == [], "scored once, never again"
@@ -8814,6 +8817,79 @@ def test_send_signal_alert_survives_a_formatter_error():
         nt._send_combined_telegram = combined
 
 
+def test_exit_picks_did_halves_power_and_holm_follow_the_hxp_prereg():
+    """H-XP (prereg 2026-12-03-exit-on-picks): H-EX's mechanics on each pick, gain over the 24h
+    hold, DiD against random per day, halves by date, candidate from discovery, power guard
+    first, Holm over the arms, and no path before H-MA is scored."""
+    import json, os, sqlite3, tempfile
+    import numpy as np
+    import pandas as pd
+    import scripts.exit_picks_eval as xp
+    import scripts.exit_rules_eval as x
+    assert xp.RULES is x.RULES and xp.simulate is x.simulate, "H-EX's rules and fills, reused unchanged"
+    assert xp.CANDIDATES == ("E0", "E1", "E2", "E4", "E5") and xp.BASE == "E3"
+    assert (xp.MIN_DAYS_HALF, xp.MIN_PICKS_HALF, xp.ALPHA) == (30, 150, 0.05)
+    d, c = xp.halves("2026-12-04 00:00", "2026-12-08 23:00")
+    assert [str(t.date()) for t in d] == ["2026-12-04", "2026-12-05", "2026-12-06"] and len(c) == 2
+    # a path: flat 100 then up to 110; ATR from 2.0-range bars
+    idx = pd.date_range("2026-12-01 00:00", periods=24 * 9, freq="h")
+    close = np.r_[[100.0] * 72, np.linspace(100, 110, 144)]
+    bars = {"SOL": pd.DataFrame({"open": close, "high": close + 1, "low": close - 1, "close": close}, index=idx)}
+    picks = pd.DataFrame({"arm": ["claude_low", "random"], "bar_close": pd.Timestamp("2026-12-04 00:00"),
+                          "day": pd.Timestamp("2026-12-04"), "coin": "SOL", "side": ["LONG", "SHORT"],
+                          "confidence": [70, 50]})
+    t = xp.pick_paths(picks, bars)
+    i = 71                                                         # bar closing 2026-12-04 00:00
+    o, h, l, cl = (bars["SOL"][k].to_numpy() for k in ("open", "high", "low", "close"))
+    a = x.atr_unit(h, l, cl, i)
+    assert abs(t.A[0] - a) < 1e-12
+    assert abs(t.net_E3[0] - x.simulate(o, h, l, cl, i, 1, a, x.RULES["E3"])[0]) < 1e-12, "entry at that bar's close"
+    assert abs(t.gain_E2[0] - (t.net_E2[0] - t.net_E3[0])) < 1e-12 and abs(t.gain_E3[0]) < 1e-12
+    assert t.mfe_A[0] > 0 and t.mae_A[1] > 0, "LONG gains favourably, the SHORT adversely, in A units"
+    assert t.net_E5.isna().all() and t.gain_E5.isna().all(), "168h past the data: left out of E5, not zero"
+    # synthetic gains: the AI's E4 gain beats random's by 0.3 on every day of both halves
+    days = pd.date_range("2026-12-04", periods=80)
+    rows = []
+    for k, day in enumerate(days):
+        for arm, g4 in (("claude_low", 0.5), ("gemini_low", -0.1), ("random", 0.2)):
+            for j in range(4):
+                rows.append({"arm": arm, "day": day, **{f"net_{r}": 1.0 for r in x.RULES},
+                             **{f"gain_{r}": 0.0 for r in x.RULES}, "gain_E4": g4 + 0.01 * (k % 3)})
+    t = pd.DataFrame(rows)
+    d, c = days[:40], days[40:]
+    res = xp.score(t, d, c)
+    assert res["claude_low"]["candidate"] == "E4" and res["claude_low"]["verdict"] == "PASS"
+    assert abs(res["claude_low"]["confirmation"]["mean"] - 0.3) < 1e-9
+    assert res["gemini_low"]["candidate"] is None and res["gemini_low"]["verdict"] == "FAIL", \
+        "no rule with day-mean DiD > 0 in discovery"
+    few = t[~((t.arm == "claude_low") & (t.day >= days[69]))]
+    assert xp.score(few, d, c)["claude_low"]["verdict"] == "INCONCLUSIVE", "30 days in a half, not 29"
+    thin = t.groupby(["arm", "day"]).head(1)
+    assert xp.score(thin, d, c)["claude_low"]["power"]["confirmation"]["picks"] == 40
+    assert xp.score(thin, d, c)["claude_low"]["verdict"] == "INCONCLUSIVE", "150 picks per half"
+    assert xp.score(thin, d, c)["gemini_low"]["verdict"] == "INCONCLUSIVE", "the power guard comes before FAIL"
+    root = tempfile.mkdtemp()
+    assert xp.main(["--data", root, "--hma", os.path.join(root, "H-MA.json")]) == 1, "nothing before H-MA"
+    hma = os.path.join(root, "H-MA.json")
+    json.dump({"window": {"from": "2026-12-04T00:00:00+00:00", "to": "2026-12-05 23:00:00"}}, open(hma, "w"))
+    assert xp.window(hma) == (pd.Timestamp("2026-12-04 00:00"), pd.Timestamp("2026-12-05 23:00"))
+    db = os.path.join(root, "scanner_random.db")
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE scan_cycles (id INTEGER PRIMARY KEY, timestamp TEXT, bar_close TEXT, model TEXT, "
+                "error TEXT, cost_usd REAL, context TEXT)")
+    con.execute("CREATE TABLE scan_picks (cycle_id INTEGER, coin TEXT, side TEXT, confidence INTEGER)")
+    ctx = json.dumps({"prompt": "v4"})
+    for i, (bc, err) in enumerate((("2026-12-03T23:00:00+00:00", None), ("2026-12-04T05:00:00+00:00", None),
+                                   ("2026-12-04T06:00:00+00:00", "timeout"), ("2026-12-06T00:00:00+00:00", None))):
+        con.execute("INSERT INTO scan_cycles VALUES (?,?,?,?,?,?,?)", (i, bc, bc, "random", err, 0, ctx))
+        con.execute("INSERT INTO scan_picks VALUES (?,?,?,?)", (i, "SOL", "SHORT", 50))
+        con.execute("INSERT INTO scan_picks VALUES (?,?,?,?)", (i, "ETH", "NONE", 0))
+    con.commit(); con.close()
+    p = xp.load_picks({"random": db}, pd.Timestamp("2026-12-04 00:00"), pd.Timestamp("2026-12-05 23:00"))
+    assert list(p.bar_close) == [pd.Timestamp("2026-12-04 05:00")], \
+        "inside the window, error-free, LONG/SHORT only"
+
+
 if __name__ == "__main__":
     print("\n══ Pipeline Dummy-Data Tests ══\n")
 
@@ -9299,6 +9375,7 @@ if __name__ == "__main__":
     run("H-CM carry monitor: flag, hysteresis, verdict", test_carry_monitor_flags_seasons_with_hysteresis_and_scores_per_prereg)
     run("H-CM2 live monitor: alert on change, paper", test_carry_monitor_alerts_only_on_a_season_change_and_records_paper_days)
     run("dashboard monitor tab: carry + trend", test_dashboard_monitor_tab_shows_carry_season_and_trend_states)
+    run("H-XP exit on picks: DiD, halves, power, Holm", test_exit_picks_did_halves_power_and_holm_follow_the_hxp_prereg)
 
     print(f"\n{'══' * 20}")
     total = PASS + FAIL

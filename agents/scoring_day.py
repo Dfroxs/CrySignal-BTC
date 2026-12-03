@@ -68,6 +68,12 @@ def tests(facts):
          lambda f, now: ("H-MA" in f.get("scored", ()), "setelah H-MA dinilai"),
          [[PY, "scripts/scanner_diag.py", "--phase", "discovery", "--discovery",
            f"{out}/H-SCD-discovery.json", "--out", f"{out}/H-SCD-1.json"]]),
+        # H-XP (2026-12-03-exit-on-picks-prereg.md): exit rules on the AI's picks against
+        # random's, in H-MA's window (read from H-MA.json), in the same run as H-MA.
+        ("H-XP", "Aturan exit pada pilihan AI vs pilihan acak (selisih-dalam-selisih)",
+         lambda f, now: ("H-MA" in f.get("scored", ()), "setelah H-MA dinilai"),
+         [[PY, "scripts/exit_picks_eval.py", "--data", "data", "--hma", f"{out}/H-MA.json",
+           "--out", f"{out}/H-XP.json"]]),
         ("H-SCD-2", "Diagnosis scanner: konfirmasi kondisi di paruh kedua",
          lambda f, now: ("H-SCD-1" in f.get("scored", ()) and (f.get("hscd_disc_age_h") or 0) >= 20,
                          f'penemuan {f.get("hscd_disc_age_h") or 0:.0f} dari 20 jam lalu'),

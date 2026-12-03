@@ -4,6 +4,26 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-12-03 — H-XP instrument: exit rules on the AI's picks, scored right after H-MA
+
+`scripts/exit_picks_eval.py`, per `2026-12-03-exit-on-picks-prereg.md`, committed before any
+pick of the H-MA window exists. Nothing live changes.
+- **Mechanics:** H-EX's rules and fills, imported unchanged from `exit_rules_eval.py`. Each
+  pick's gain is net(rule) − net(E3); DiD per UTC day is the AI arm's mean gain minus random's.
+- **Procedure:** halves by date; each arm's candidate is the best discovery DiD (> 0); Holm on
+  confirmation over the arms with a candidate.
+- **Conventions fixed now:** a pick whose rule cannot exit inside the fetched bars (E5 holds
+  168h) is left out of that rule and counted; the power guard (30 days, 150 picks per half)
+  comes first, so an under-powered arm is INCONCLUSIVE, never FAIL.
+- **No path before H-MA:** the script refuses to compute anything until `H-MA.json` exists,
+  and takes H-MA's window from it. `--smoke` prints counts only.
+- **`multiarm_eval.py`** writes its window (`ARMS_FROM` to the last bar) into `H-MA.json`.
+- **`scoring_day`:** H-XP runs in H-MA's run, after H-SCD-1. Tests added and updated.
+
+**Run 7 candidates noted** (`2026-12-03-run7-candidates.md`), nothing changed in run 6.
+
+---
+
 ## 2026-12-03 — Dashboard: a "Monitor · carry & tren" tab
 
 **What the tab shows:**
