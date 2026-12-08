@@ -674,6 +674,11 @@ Anything above zero means those cycles are contaminated. It was **0** across all
 - It checks the newest copy of every database with `integrity_check`, then stamps
   `data/backups/.offsite_ok` on the VPS.
 - The hourly alarm and the dashboard's Sistem tab flag a stamp older than 72 h, or none.
+- **2026-12-08:** it waits up to ~5 min for the Mac's own network first. If the Mac stays
+  offline it logs "Mac offline … skipped, no alarm" and exits. SSH, every rsync and the stamp
+  are retried 3 times. Before this, a run fired at wake (before Wi-Fi was up) sent a false
+  "VPS tidak bisa dihubungi" alarm. Five runs in a row did this on 12-06 to 12-08, the stamp
+  aged to 84 h, and the offsite alarm fired.
 - Reinstall with `bash scripts/install_pull_backups.sh`; run it now with
   `launchctl kickstart gui/$(id -u)/com.spotsignal.pullbackups`.
 - First pull 2026-11-18 22:24 UTC: 165 MB, all four databases ok.

@@ -4,6 +4,26 @@ All notable changes to the SpotSignal project.
 
 ---
 
+## 2026-12-08 — Mac backup pull: wait for network, retry, no false "VPS down"
+
+`scripts/pull_backups.sh` (Mac only; nothing on the VPS changes).
+- **Symptom:** the VPS's `offsite` alarm fired with the stamp 84 h old. From 12-06 to 12-08,
+  five launchd runs in a row stopped at the first SSH check and sent a false "VPS tidak bisa
+  dihubungi". That Telegram failed too. The VPS was up the whole time.
+- **Cause:** launchd fires a missed run the moment the Mac wakes, before Wi-Fi is back.
+  Separately, single timeouts had cost two pulls: 12-05 (rsync of `signal_history.csv`) and
+  12-06 (the stamp, after a verified pull).
+- **Fix:**
+  - wait up to ~5 min for the Mac's own network (`api.telegram.org`). If it never comes,
+    log "Mac offline" and skip without an alarm. The VPS's 72 h offsite alarm still catches
+    a Mac that stays offline.
+  - retry SSH, every rsync and the stamp 3 times.
+  - the "VPS down" alarm now fires only when the Mac is online and 3 SSH tries failed.
+- **Verified:** `retry` passes on the 2nd try and gives up after 3. A full run by hand ended
+  `pull ok`, 472 MB.
+
+---
+
 ## 2026-12-03 — H-XP instrument: exit rules on the AI's picks, scored right after H-MA
 
 `scripts/exit_picks_eval.py`, per `2026-12-03-exit-on-picks-prereg.md`, committed before any
