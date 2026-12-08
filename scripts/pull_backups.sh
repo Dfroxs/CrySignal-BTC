@@ -37,8 +37,26 @@ notify() {                          # macOS notification + Telegram from this Ma
              --data-urlencode "chat_id=$chat" --data-urlencode "text=🛰️ Penjaga di Mac: $1" || log "telegram send failed"
     fi
 }
-if ! $SSH "$HOST" true 2>/dev/null; then
-    notify "VPS tidak bisa dihubungi. Bot, alarm, dan notif Telegram dari VPS kemungkinan mati semua."
+retry() {                          # retry N PAUSE cmd...: run cmd up to N times, PAUSE s apart
+    local n="$1" pause="$2" i; shift 2
+    for ((i = 1; i <= n; i++)); do
+        "$@" && return 0
+        [ "$i" -lt "$n" ] && sleep "$pause"
+    done
+    return 1
+}
+# launchd fires a missed run the moment the Mac wakes, often before Wi-Fi is back. From
+# 2026-12-06 to 12-08 five runs in a row died at the SSH check, raised "VPS tidak bisa
+# dihubungi" (the VPS was up the whole time) and could not even send that Telegram. So first
+# wait for the Mac's own network. If it never comes, this Mac is offline: log it and skip
+# without alarming. A Mac that stays offline is still caught by the VPS's 72 h offsite alarm.
+online() { curl -s -m 5 -o /dev/null https://api.telegram.org; }
+if ! retry 30 10 online; then     # up to ~5 min
+    log "Mac offline (no network after ~5 min); skipped, no alarm"
+    exit 1
+fi
+if ! retry 3 30 $SSH "$HOST" true 2>/dev/null; then
+    notify "VPS tidak bisa dihubungi (internet Mac tersambung, 3 percobaan SSH gagal). Bot, alarm, dan notif Telegram dari VPS kemungkinan mati semua."
     exit 1
 fi
 # Bot cycle age and alarm heartbeat age, in minutes ("-" when the heartbeat does not exist yet).
@@ -64,9 +82,12 @@ mkdir -p "$DEST/backups" "$DEST/derivs" "$DEST/scoring" "$DEST/manifests" "$DEST
          "$DEST/state" "$DEST/logs"
 log "pull from $HOST"
 FAIL=0
+# Each rsync gets 3 tries: on 2026-12-05 one dropped connection to signal_history.csv failed
+# the whole pull. rsync -a resumes cleanly, so a retry only re-sends what is missing.
 pull() {                           # $1 remote path, $2 local dir, rest: rsync filters
     local src="$1" dst="$2"; shift 2
-    rsync -a --timeout=120 -e "$SSH" "$@" "$HOST:$REMOTE/$src" "$dst/" || { log "FAILED rsync $src"; FAIL=1; }
+    retry 3 20 rsync -a --timeout=120 -e "$SSH" "$@" "$HOST:$REMOTE/$src" "$dst/" \
+        || { log "FAILED rsync $src"; FAIL=1; }
 }
 # No --delete: a copy the VPS has pruned (30 days) stays here until KEEP_DAYS.
 pull "backups/" "$DEST/backups" --exclude=".offsite_ok"
@@ -83,7 +104,7 @@ pull "llm_usage.jsonl" "$DEST/ledger"           # Claude cost ledger, append-onl
 pull "*.json" "$DEST/state" --exclude="paper_run_manifest*.json"
 pull "*.log" "$DEST/logs"
 pull "signal_history.csv" "$DEST/state"
-rsync -a --timeout=120 -e "$SSH" "$HOST:playground/CrySignal-BTC/paper_run.log" \
+retry 3 20 rsync -a --timeout=120 -e "$SSH" "$HOST:playground/CrySignal-BTC/paper_run.log" \
       "$HOST:playground/CrySignal-BTC/spotsignal.log" "$DEST/logs/" || { log "FAILED rsync bot logs"; FAIL=1; }
 
 # Verify the newest copy of every database before calling the pull good.
@@ -110,5 +131,7 @@ if [ "$FAIL" -ne 0 ]; then
     log "pull FAILED; VPS not stamped"
     exit 1
 fi
-$SSH "$HOST" "date -u +%Y-%m-%dT%H:%M:%SZ > $REMOTE/backups/.offsite_ok" || { log "stamp failed"; exit 1; }
+# Retried too: on 2026-12-06 a verified pull was lost to one SSH timeout here.
+retry 3 20 $SSH "$HOST" "date -u +%Y-%m-%dT%H:%M:%SZ > $REMOTE/backups/.offsite_ok" \
+    || { log "stamp failed"; exit 1; }
 log "pull ok: $(du -sh "$DEST" | cut -f1) in $DEST"
